@@ -19,7 +19,7 @@ struct PresetBrowser : Component, ListBoxModel {
     ComboBox source, tag;
     TextEditor query, title;
     ListBox list{"Ember presets", this};
-    TextButton load{"Load"}, save{"Save preset"}, open{"Open file..."}, folder{"Show folder"}, refresh{"Refresh"};
+    TextButton load{"Load"}, save{"Save preset"}, exportSound{"Export..."}, open{"Import..."}, folder{"Show folder"}, refresh{"Refresh"};
     TextButton filters[12];
     Label status;
     std::unique_ptr<FileChooser> chooser;
@@ -67,7 +67,7 @@ struct PresetBrowser : Component, ListBoxModel {
                 rebuild();
             };
         }
-        for (auto *b : {&load, &save, &open, &folder, &refresh})
+        for (auto *b : {&load, &save, &open, &exportSound, &folder, &refresh})
             addAndMakeVisible(b);
         addAndMakeVisible(status);
         status.setColour(Label::textColourId, sage);
@@ -86,6 +86,19 @@ struct PresetBrowser : Component, ListBoxModel {
                 root.revealToUser();
             else
                 message("Cannot open the preset folder.");
+        };
+        exportSound.onClick=[this]{
+            auto name=title.getText().trim(),category=tag.getText();
+            if(!validName(name)||!categories.contains(category)){message("Enter a valid name and category.");return;}
+            chooser=std::make_unique<FileChooser>("Export Ember preset",File::getSpecialLocation(File::userMusicDirectory).getChildFile(name+".ember"),"*.ember");
+            chooser->launchAsync(FileBrowserComponent::canSelectFiles|FileBrowserComponent::saveMode|FileBrowserComponent::warnAboutOverwriting,
+                [safe=Component::SafePointer<PresetBrowser>(this),name,category,data=snapshot()](const FileChooser &fc){
+                    auto f=fc.getResult();if(!safe||f==File())return;
+                    if(f!=f.withFileExtension(".ember")&&f.withFileExtension(".ember").exists()){
+                        safe->message("Choose the existing .ember file to replace it.");return;
+                    }
+                    safe->message(safe->writeSound(f.withFileExtension(".ember"),name,category,data)?"Preset exported.":"Export failed.");
+                });
         };
         open.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load an Ember preset", root, "*.ember");
@@ -120,7 +133,7 @@ struct PresetBrowser : Component, ListBoxModel {
             return false;
         auto doc = JSON::parse(f.loadFileAsString());
         if (!doc.isObject() || !doc["name"].isString() || !doc["category"].isString() || !doc["version"].isInt() ||
-            doc["format"].toString() != "EmberPreset" || (int(doc["version"]) < 1 || int(doc["version"]) > 9))
+            doc["format"].toString() != "EmberPreset" || (int(doc["version"]) < 1 || int(doc["version"]) > 10))
             return false;
         SoundEntry item;
         item.file = f;
@@ -132,7 +145,7 @@ struct PresetBrowser : Component, ListBoxModel {
         if (!values.isObject())
             return false;
         for (int i = 0; i < Count; i++) {
-            if ((i >= PitchDepth && int(doc["version"]) == 1) || (i>=PressureCut && int(doc["version"])<3)
+            if ((i>=MpeZone && int(doc["version"])<10) || (i >= PitchDepth && int(doc["version"]) == 1) || (i>=PressureCut && int(doc["version"])<3)
                 || (i >= VelocityPitch && int(doc["version"]) < 4)
                 || (i >= MixPitch && int(doc["version"]) < 5) || (i >= DirtModel && int(doc["version"]) < 6)
                 || (i >= ChorusModel && int(doc["version"]) < 9)
@@ -148,7 +161,7 @@ struct PresetBrowser : Component, ListBoxModel {
             auto spec = specs[i];
             if (!std::isfinite(x) || x < spec.lo - .00001 || x > spec.hi + .00001)
                 return false;
-            if (spec.options && x != std::floor(x))
+            if ((spec.options || i>=SeqEnable) && x != std::floor(x))
                 return false;
             item.data[i] = jlimit(spec.lo, spec.hi, float(x));
         }
@@ -187,6 +200,23 @@ struct PresetBrowser : Component, ListBoxModel {
                           dontSendNotification);
         repaint();
     }
+    bool writeSound(File f,String name,String category,const Patch &data){
+        var doc(new DynamicObject()), values(new DynamicObject());
+        doc.getDynamicObject()->setProperty("format", "EmberPreset");
+        doc.getDynamicObject()->setProperty("version", 10);
+        doc.getDynamicObject()->setProperty("name", name);
+        doc.getDynamicObject()->setProperty("category", category);
+        for (int i = 0; i < Count; i++)
+            values.getDynamicObject()->setProperty(idFor(i), double(data[i]));
+        doc.getDynamicObject()->setProperty("values", values);
+        TemporaryFile tmp(f);
+        SoundEntry test;
+        if (!tmp.getFile().replaceWithText(JSON::toString(doc, false, 16)) || !read(tmp.getFile(), test) ||
+            !tmp.overwriteTargetFileWithTemporary()) {
+            return false;
+        }
+        return true;
+    }
     void storeSound(String name, String category, const Patch &data) {
         name = name.trim();
         if (!validName(name) || !categories.contains(category)) {
@@ -215,20 +245,8 @@ struct PresetBrowser : Component, ListBoxModel {
         }
         if (f == File())
             f = root.getNonexistentChildFile(File::createLegalFileName(name), ".ember", true);
-        var doc(new DynamicObject()), values(new DynamicObject());
-        doc.getDynamicObject()->setProperty("format", "EmberPreset");
-        doc.getDynamicObject()->setProperty("version", 9);
-        doc.getDynamicObject()->setProperty("name", name);
-        doc.getDynamicObject()->setProperty("category", category);
-        for (int i = 0; i < Count; i++)
-            values.getDynamicObject()->setProperty(idFor(i), double(data[i]));
-        doc.getDynamicObject()->setProperty("values", values);
-        TemporaryFile tmp(f);
-        SoundEntry test;
-        if (!tmp.getFile().replaceWithText(JSON::toString(doc, false, 16)) || !read(tmp.getFile(), test) ||
-            !tmp.overwriteTargetFileWithTemporary()) {
-            message("Save failed. Check the folder permissions.");
-            return;
+        if(!writeSound(f,name,category,data)){
+            message("Save failed. Check the folder permissions.");return;
         }
         synth.identify(-1, name, category);
         query.setText("", false);
@@ -336,9 +354,10 @@ struct PresetBrowser : Component, ListBoxModel {
         query.setBounds(192, 12, 330, 34);
         source.setBounds(532, 12, 176, 34);
         list.setBounds(192, 79, 516, 340);
-        load.setBounds(192, 429, 148, 36);
-        open.setBounds(350, 429, 164, 36);
-        refresh.setBounds(524, 429, 184, 36);
+        load.setBounds(192, 429, 120, 36);
+        open.setBounds(322, 429, 120, 36);
+        exportSound.setBounds(452,429,120,36);
+        refresh.setBounds(582, 429, 126, 36);
         title.setBounds(748, 136, 289, 37);
         tag.setBounds(748, 212, 289, 36);
         save.setBounds(748, 268, 289, 40);

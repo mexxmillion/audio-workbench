@@ -438,7 +438,7 @@ int main() {
         snap("Panel" + String(j) + ".png");
         if (j == 6)
             synth.prepareToPlay(48000, 512);
-        for (int i = 0; i < Count; i++) {
+        for (int i = 0; i < SeqEnable; i++) {
             auto &c = ed.controls[i];
             seen[i] |= c.button.isVisible() || c.knob.isVisible() || c.choice.isVisible();
         }
@@ -502,7 +502,7 @@ int main() {
                 snap("Stepped.png");
             if (!page)
                 snap("Module" + String(b) + ".png");
-            for (int i = 0; i < Count; i++) {
+            for (int i = 0; i < SeqEnable; i++) {
                 auto &c = ed.controls[i];
                 seen[i] |= c.button.isVisible() || c.knob.isVisible() || c.choice.isVisible();
             }
@@ -538,11 +538,83 @@ int main() {
     ed.timerCallback();
     CHECK(ed.value(Bank) == 2 && ed.value(Mixer) == 1 && ed.value(Model) == 2);
     auto record = [&]() {
-        for (int i = 0; i < Count; i++) {
+        for (int i = 0; i < SeqEnable; i++) {
             auto &c = ed.controls[i];
             seen[i] |= c.button.isVisible() || c.knob.isVisible() || c.choice.isVisible();
         }
     };
+    ed.tabs[11].onClick();
+    auto &grid = ed.grid;
+    auto orig = grid.snapshot();
+    CHECK(grid.isVisible() && grid.mode.isVisible());
+    grid.mode.onClick();
+    CHECK(ed.enabled(OnArp) && ed.value(SeqEnable));
+    seen[SeqEnable] = true;
+    grid.row = 9;
+    grid.initial = 16;
+    seen[SeqLength] = grid.get(SeqLength) == 16;
+    for (int j = 0; j < 4; j++) {
+        if (j >= 2) {
+            grid.lanes[j + 3].onClick();
+            grid.shorter.onClick();
+            seen[SeqLoopA + j - 2] = grid.length(j + 5) == 15;
+        }
+        seen[grid.ids[j]] = grid.picks[j].isVisible();
+    }
+    grid.lanes[0].onClick();
+    ed.change(SeqLength, 32);
+    grid.picks[1].setSelectedItemIndex(3, sendNotificationSync);
+    for (int c = 0; c < 32; c++)
+        for (int r = 0; r < 9; r++) {
+            grid.row = r;
+            grid.last = -1;
+            grid.initial = int(specs[cellId(c, r)].init);
+            grid.paintMode = 0;
+            grid.edit(c, r < 2 ? grid.top : 300);
+            seen[cellId(c, r)] =
+                grid.column(grid.edge(c, 32)) == c && grid.get(cellId(c, r)) >= specs[cellId(c, r)].lo;
+        }
+    grid.apply(orig);
+    grid.mode.onClick();
+    ed.change(SeqScale, 3);
+    for (int c = 0; c < 16; c++) {
+        ed.change(cellId(c, Shift), c % 6);
+        ed.change(cellId(c, LaneA), roundToInt(65 * std::sin(c * .7)));
+        ed.change(cellId(c, LaneB), c % 2 ? 40 : -40);
+        ed.change(cellId(c, Intensity), c % 4 ? 85 : 120);
+        if (c % 4 == 3)
+            ed.change(cellId(c, Probability), 65);
+    }
+    ed.change(cellId(3), 1);
+    ed.change(cellId(6), 2);
+    ed.change(cellId(14, Repeats), 3);
+    ed.timerCallback();
+    grid.timerCallback();
+    snap("Sequence.png");
+    ed.change(SeqLength, 12);
+    ed.change(SeqLoopA, 7);
+    grid.lanes[5].onClick();
+    CHECK(grid.column(1047) == 11 && grid.column(1047, LaneA) == 6);
+    snap("Loops.png");
+    CHECK(folder.createDirectory().wasOk());
+    auto pattern = folder.getChildFile("share.emberseq");
+    auto full = folder.getChildFile("full.json");
+    auto fullData = ed.browser.snapshot();
+    SoundEntry exported;
+    CHECK(ed.browser.writeSound(full, "Sequence", "Keys", fullData) && ed.browser.read(full, exported) &&
+          exported.data == fullData);
+    MemoryBlock project;
+    synth.getStateInformation(project);
+    ed.change(SeqLength, 5);
+    synth.setStateInformation(project.getData(), int(project.getSize()));
+    CHECK(grid.get(SeqLength) == 12 && grid.get(SeqLoopA) == 7);
+    CHECK(grid.writePattern(pattern));
+    auto savedPattern = grid.snapshot();
+    grid.operate(3);
+    CHECK(grid.snapshot() != savedPattern);
+    CHECK(grid.readPattern(pattern) && grid.snapshot() == savedPattern);
+    CHECK(pattern.replaceWithText("{}") && !grid.readPattern(pattern) && grid.snapshot() == savedPattern);
+    grid.apply(orig);
     ed.tabs[5].onClick();
     ed.change(OnChorus, 0);
     ed.change(Bypass, 1);
@@ -684,7 +756,14 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 9);
+    CHECK(int(doc["version"]) == 10);
+    doc.getDynamicObject()->setProperty("version", 9);
+    for (int i = MpeZone; i < Count; i++)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto legacyFile = folder.getChildFile("v9.json");
+    SoundEntry legacy9;
+    CHECK(legacyFile.replaceWithText(JSON::toString(doc, false, 16)) && bank.read(legacyFile, legacy9) &&
+          !legacy9.data[SeqEnable]);
     doc.getDynamicObject()->setProperty("version", 8);
     for (int i = ChorusModel; i < Count; ++i)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));
@@ -898,6 +977,27 @@ int main() {
         for (int t = 0; t < 20000; t++)
             e.render(o);
         CHECK(std::abs(o[0]) < .0001);
+    }
+    CHECK(synth.supportsMPE());
+    ed.use(9);
+    ed.change(MpeZone, 1);
+    {
+        AudioBuffer<float> buf(2, 512);
+        MidiBuffer m;
+        m.addEvent(MidiMessage::noteOn(2, 60, .8f), 0);
+        m.addEvent(MidiMessage::noteOn(3, 60, .8f), 1);
+        m.addEvent(MidiMessage::pitchWheel(2, 10240), 2);
+        m.addEvent(MidiMessage::channelPressureChange(3, 127), 3);
+        m.addEvent(MidiMessage::controllerEvent(3, 74, 127), 4);
+        synth.processBlock(buf, m);
+        auto &voices = synth.engine.voices;
+        CHECK(voices[0].channel == 2 && voices[1].channel == 3);
+        CHECK(voices[0].memberPitch > 10 && voices[1].memberPitch == 0 && voices[0].memberPressure == 0);
+        CHECK(voices[1].memberPressure > .85f && voices[1].memberSlide > .85f && voices[0].memberSlide == 0);
+        m.clear();
+        m.addEvent(MidiMessage::noteOff(2, 60), 0);
+        synth.processBlock(buf, m);
+        CHECK(!voices[0].on && voices[1].on);
     }
     fprintf(stderr, "Verified controls, Init, undo, power, migration, audio. MIDI peak %.4f\n", peak);
 }

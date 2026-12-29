@@ -1,4 +1,6 @@
 #pragma once
+#include "PatternClock.h"
+#include <limits>
 #include <cmath>
 #include <array>
 #include <vector>
@@ -225,7 +227,8 @@ enum Param {
     ChorusModel, ChorusTone,
     ChorusSync, PhaserSync, EchoSync, PreSync, WowSync, TideModSync, MoonModSync,
     Detail1, Detail2, Detail3, Smooth1, Smooth2, Smooth3, WowRate,
-    Count
+    MpeZone, SeqEnable, SeqLength, SeqRoot, SeqScale, SeqDestA, SeqDestB, SeqLoopA, SeqLoopB, SeqFirst,
+    Count = SeqFirst + 32 * 9
 };
 struct Spec {
     const char *name;
@@ -602,15 +605,33 @@ inline constexpr Spec specs[] = {
     {"Moon modulation sync",0,14,0,clockOptions},
     {"Chaos 1 detail",0,1,.45f}, {"Chaos 2 detail",0,1,.45f}, {"Chaos 3 detail",0,1,.45f},
     {"Chaos 1 smoothing",0,1,.25f}, {"Chaos 2 smoothing",0,1,.25f}, {"Chaos 3 smoothing",0,1,.25f},
-    {"Tape wow rate",.05,6,.49f,nullptr,true}};
+    {"Tape wow rate",.05,6,.49f,nullptr,true},
+    {"MPE zone",0,6,0,"MPE off|MPE Lower 48|MPE Upper 48|MPE Lower 24|MPE Upper 24|MPE Lower 12|MPE Upper 12"},
+    {"Sequencer",0,1,0,"Classic|Steps"}, {"Steps",1,32,16},
+    {"Root",0,11,0,"C|C#|D|Eb|E|F|F#|G|Ab|A|Bb|B"},
+    {"Scale",0,10,0,"Chromatic|Major|Natural minor|Harmonic minor|Melodic minor|Major pentatonic|Minor pentatonic|Dorian|Mixolydian|Phrygian|Blues"},
+#define SEQ_TARGET "Cutoff|Pitch|Fine B|Pulse width|Balance|Resonance|Drive|Level|Pan|LFO 1 rate|Noise"
+    {"Lane A",0,10,0,SEQ_TARGET}, {"Lane B",0,10,8,SEQ_TARGET},
+    {"Mod A steps (0 follows)",0,32,0}, {"Mod B steps (0 follows)",0,32,0},
+#undef SEQ_TARGET
+#define CELL(n) {"Step " #n " state",0,2,0,"Play|Rest|Tie"}, {"Step " #n " pitch",-24,24,0}, \
+    {"Step " #n " velocity %",1,150,100}, {"Step " #n " length",0,6,2,"1/4|1/2|1|1.5|2|3|4"}, \
+    {"Step " #n " gate %",1,150,100}, {"Step " #n " chance %",0,100,100}, \
+    {"Step " #n " repeats",1,5,1}, {"Step " #n " lane A",-100,100,0}, {"Step " #n " lane B",-100,100,0}
+    CELL(1), CELL(2), CELL(3), CELL(4), CELL(5), CELL(6), CELL(7), CELL(8),
+    CELL(9), CELL(10), CELL(11), CELL(12), CELL(13), CELL(14), CELL(15), CELL(16),
+    CELL(17), CELL(18), CELL(19), CELL(20), CELL(21), CELL(22), CELL(23), CELL(24), CELL(25), CELL(26), CELL(27), CELL(28), CELL(29), CELL(30), CELL(31), CELL(32)};
+#undef CELL
 #undef DIRECT
 #undef SHAPES
 #undef CORE
 static_assert(sizeof(specs) / sizeof(Spec) == Count);
 #undef ROUTE
+enum StepField { Hit, Shift, Intensity, Duration, Articulation, Probability, Repeats, LaneA, LaneB };
+constexpr int cellId(int col, int field = Hit) { return SeqFirst + col * 9 + field; }
 using Patch = std::array<float, Count>;
 inline constexpr bool integerControl(int i) {
-    return i == CrushBits || i == CrushHold || i == LSteps1 || i == LSteps2 || i == Tune ||
+    return i >= SeqEnable || i == CrushBits || i == CrushHold || i == LSteps1 || i == LSteps2 || i == Tune ||
            i == TuneA || i == TuneC || i == RatioA || i == RatioB || i == Tempo || i == Oct || i == Bend;
 }
 // Native parameter order and factory values from Soundings II.
@@ -1494,7 +1515,15 @@ struct Chaos {
         return filtered;
     }
 };
+struct Member {
+    float bend=0, pressure=0, slide=0;
+    int key=-1;
+    float velocity=0;
+    bool down=false;
+};
 struct Voice {
+    int channel=0;
+    float memberPitch=0,memberPressure=0,memberSlide=0;
     AuxEnvelope aux;
     Chaos chaos[3];
     float phase3 = 0, hold3 = 0;
@@ -1528,6 +1557,12 @@ struct Engine {
     Patch p = preset(0), target = p;
     Effects fx;
     Voice voices[12]{};
+    Member members[17]{};
+    int noteChannel[128]{}, arpChannel=0, zone=0;
+    bool isMember(int ch) const {
+        return zone && ch>0 && ch<=16 && ch != (zone%2 ? 1 : 16);
+    }
+    float memberRange() const {return zone<=2?48.f:zone<=4?24.f:12.f;}
     float ramp[OnMaster - OnA + 1]{}, rack = 1;
     float controllerPitch = 0, inputGain = 1, outputGain = 1;
     float sr = 44100, host = 0, wheel = 0, pressure = 0, bend = 0, coeff[8]{}, lastPitch = 60;
@@ -1537,6 +1572,7 @@ struct Engine {
     uint64_t order[128]{};
     bool pedal = false, hasPitch = false;
     int step = 0, playing = -1, previous = 0;
+    PatternClock seq;
     double until = 0, off = 0;
     float rnd() {
         seed = seed * 1664525u + 1013904223u;
@@ -1557,6 +1593,9 @@ struct Engine {
         previous = voiceModeKey();
     }
     void panic() {
+        std::fill_n(members,17,Member{});
+        std::fill_n(noteChannel,128,0);
+        arpChannel=0;
         fx.clearSpace();
         for (auto &v : voices)
             v = Voice{};
@@ -1565,18 +1604,19 @@ struct Engine {
         step = 0;
         playing = -1;
         until = 0;
+        seq = {};
         pedal = hasPitch = false;
         controllerPitch = wheel = pressure = bend = 0;
     }
-    void release(int n) {
+    void release(int n,int ch=-1) {
         for (auto &v : voices)
-            if (v.on && v.note == n) {
+            if (v.on && v.note == n && (ch<0||v.channel==ch)) {
                 v.on = false;
                 v.amp.stage = v.filter.stage = 0;
                 v.aux.release(p);
             }
     }
-    void start(int n, float vel) {
+    void start(int n, float vel, int ch=0) {
         const bool overlap = std::any_of(std::begin(voices),std::end(voices),[](const Voice &v){return v.on;});
         const bool slide = p[Glide] && hasPitch && (!p[GlideMode] || overlap);
         int stride = p[StackMode] ? 2 : 1;
@@ -1616,6 +1656,10 @@ struct Engine {
                 v.div[2] = v.pc * .5f;
             }
             v.ms = 0;
+            v.channel=ch;
+            v.memberPressure=members[ch].pressure;
+            v.memberSlide=members[ch].slide;
+            v.memberPitch=members[ch].bend*memberRange()+v.memberPressure*p[PressurePitch];
             v.note = n;
             v.velocity = vel;
             v.needsEnvelopeUpdate = true;
@@ -1658,25 +1702,59 @@ struct Engine {
         if(current<0)return true;
         return p[NotePriority]==1?n<current:p[NotePriority]==2?n>current:order[n]>order[current];
     }
-    void note(int n, float vel) {
+    void resetSequence() {
+        if(playing>=0) release(playing);
+        playing=-1;
+        step=0;
+        until=off=0;
+        seq={};
+    }
+    void note(int n, float vel, int ch=0) {
         if (n < 0 || n > 127)
             return;
+        if(!isMember(ch))ch=0;
+        if(ch){
+            auto &m=members[ch];
+            if(vel>0){
+                if(m.key>=0 && m.key!=n) note(m.key,0,ch);
+                m.key=n;
+                m.velocity=vel;
+                m.down=true;
+            }else{
+                if(m.key!=n)return;
+                m.down=false;
+                if(pedal)return;
+                m.key=-1;
+                if(!p[Arp]&&!p[Mode])release(n,ch);
+                for(int k=1;k<=16;k++)if(members[k].key==n){
+                    noteChannel[n]=k;
+                    keys[n]=held[n]=members[k].velocity;
+                    if(p[Mode]&&!p[Arp]&&voices[0].channel==ch) start(n,held[n],k);
+                    return;
+                }
+            }
+        }
         if (vel > 0) {
+            noteChannel[n]=ch;
             if (p[Arp] && p[Latch] && std::none_of(keys, keys + 128, [](float k) { return k > 0; }))
+            {
                 std::fill_n(held, 128, 0);
+                if(p[SeqEnable])resetSequence();
+            }
             keys[n] = held[n] = vel;
             order[n] = ++counter;
             if (!p[Arp]) {
                 if (!p[Mode])
-                    release(n);
+                    release(n,ch);
                 else if(voices[0].on && n!=voices[0].note && !preferred(n,voices[0].note))return;
-                start(n, vel);
+                start(n, vel,ch);
             }
         } else {
             keys[n] = 0;
             if (pedal || (p[Arp] && p[Latch]))
                 return;
             held[n] = 0;
+            if(p[Arp]&&p[SeqEnable]&&std::none_of(held,held+128,[](float x){return x>0;}))resetSequence();
             if (!p[Arp]) {
                 if (p[Mode] && voices[0].note == n) {
                     int best = -1;
@@ -1684,7 +1762,7 @@ struct Engine {
                         if (held[i] && preferred(i,best))
                             best = i;
                     if (best >= 0) {
-                        start(best, held[best]);
+                        start(best, held[best],noteChannel[best]);
                         return;
                     }
                 }
@@ -1694,6 +1772,8 @@ struct Engine {
     }
     void sustain(bool down) {
         pedal = down;
+        if(!down && zone)
+            for(int k=1;k<=16;k++)if(members[k].key>=0&&!members[k].down)note(members[k].key,0,k);
         if (!down)
             for (int i = 0; i < 128; i++)
                 if (!keys[i] && held[i])
@@ -1703,10 +1783,14 @@ struct Engine {
     float freePhase3 = 0;
     uint32_t freeSeed3 = 1, freeCycle3 = 0;
     int voiceModeKey() const {
-        return int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode])
+        return 256 * int(p[Arp] && p[SeqEnable]) + int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode])
                + 64 * int(p[Mode]) * int(p[NotePriority]);
     }
     void configurePatch() {
+        if(zone!=int(p[MpeZone])){
+            zone=int(p[MpeZone]);
+            panic();
+        }
         if (!p[OnArp])
             p[Arp] = 0;
         fx.configure(p);
@@ -1726,7 +1810,8 @@ struct Engine {
     }
     void update() {
         const float smoothing = 1 - std::exp(-16.f / (.012f * sr));
-        for (int i = 0; i < Count; i++) {
+        // Step cells are discrete and only read at the next boundary.
+        for (int i = 0; i < SeqFirst; i++) {
             // Tempo is entered as an integer but slews continuously in the engine.
             bool discrete = specs[i].options || (i != Tempo && integerControl(i));
             p[i] = discrete ? target[i] : p[i] + (target[i] - p[i]) * smoothing;
@@ -1742,31 +1827,74 @@ struct Engine {
             playing = -1;
             step = 0;
             until = 0;
+            seq = {};
             previous = state;
             int newest=-1;
             for (int i = 0; i < 128; i++) {
                 if (!pedal)
                     held[i] = keys[i];
                 if (held[i] && !p[Arp]) {
-                    if (!p[Mode]) start(i,held[i]);
+                    if (!p[Mode]) start(i,held[i],noteChannel[i]);
                     else if(preferred(i,newest)) newest=i;
                 }
             }
-            if(newest>=0) start(newest,held[newest]);
+            if(newest>=0) start(newest,held[newest],noteChannel[newest]);
         }
+    }
+    void triggerStep() {
+        if (playing >= 0) release(playing);
+        playing = seq.note;
+        start(playing, seq.velocity,arpChannel);
+        off = seq.tie && !seq.repeats ? std::numeric_limits<double>::infinity() : seq.gate;
+    }
+    void sequenceStep(int note, float velocity, double len) {
+        std::copy(target.begin()+SeqFirst,target.end(),p.begin()+SeqFirst);
+        constexpr double times[] = {.25, .5, 1, 1.5, 2, 3, 4};
+        int size = int(p[SeqLength]);
+        seq.cursor = step % size;
+        for(int j=0;j<2;j++){
+            int length=int(p[SeqLoopA+j]);
+            seq.position[j]=length?step%length:seq.cursor;
+            seq.aim[j]=.01f*p[cellId(seq.position[j],LaneA+j)];
+        }
+        int i = cellId(seq.cursor);
+        len *= times[int(p[i + Duration])];
+        until = step++ == 0 ? len : until + len;
+        seq.repeats = 0;
+        if (p[i] == 1 || !seq.passes(p[i + Probability])) {
+            if (playing >= 0) release(playing);
+            playing = -1;
+            return;
+        }
+        seq.tie = p[cellId((seq.cursor + 1) % size)] == 2;
+        if (p[i] == 2) {
+            off = seq.tie ? std::numeric_limits<double>::infinity() : len;
+            return;
+        }
+        seq.schedule(len,int(p[i+Repeats]),p[Gate]*.01f*p[i+Articulation],seq.tie);
+        seq.velocity = std::min(1.f, velocity * .01f * p[i + Intensity]);
+        seq.note = scaleNote(note, int(p[i + Shift]), int(p[SeqRoot]), int(p[SeqScale]));
+        triggerStep();
     }
     void arp(float tempo) {
         if (playing >= 0 && --off <= 0) {
             release(playing);
             playing = -1;
         }
-        if (--until > 0)
+        if (--until > 0) {
+            if (seq.repeatDue()) {
+                triggerStep();
+            }
             return;
+        }
         int notes[128], count = 0;
         for (int i = 0; i < 128; i++)
             if (held[i])
                 notes[count++] = i;
         if (!count) {
+            if (playing >= 0) release(playing);
+            playing = -1;
+            seq = {};
             step = 0;
             until = 0;
             return;
@@ -1781,11 +1909,14 @@ struct Engine {
         if (p[Arp] == 4)
             k = std::min(size - 1, int((rnd() + 1) * .5f * size));
         int base = notes[k % count];
+        arpChannel=noteChannel[base];
+        double len = sr * 60 / tempo * arpBeats[int(p[Rate])] * (1 + (step % 2 ? -1 : 1) * p[Swing]);
+        if (p[SeqEnable])
+            return sequenceStep(base + 12 * (k / count), held[base], len);
         playing = base + 12 * (k / count);
         while (playing > 127)
             playing -= 12;
-        start(playing, held[base]);
-        double len = sr * 60 / tempo * arpBeats[int(p[Rate])] * (1 + (step % 2 ? -1 : 1) * p[Swing]);
+        start(playing, held[base],arpChannel);
         until = step == 0 ? len : until + len;
         off = len * p[Gate];
         step++;
@@ -1829,6 +1960,9 @@ struct Engine {
         }
         if (p[Arp])
             arp(tempo);
+        if (seq.cursor >= 0)
+            for (int j = 0; j < 2; ++j)
+                seq.lane[j] += (seq.aim[j] - seq.lane[j]) * (500.f / sr);
         // Ramp audio switches over five milliseconds, preserving the underlying amounts.
         float stepSize = 200.f / sr;
         // Smooth 7-bit CC1 and channel pressure without changing existing modulation routes.
@@ -1846,6 +1980,13 @@ struct Engine {
         for (auto &v : voices) {
             if (!v.on && !v.amp.y)
                 continue;
+            if(v.on&&v.channel){
+                auto &m=members[v.channel];
+                v.memberPitch+=(m.bend*memberRange()+m.pressure*p[PressurePitch]-v.memberPitch)*stepSize;
+                v.memberPressure+=(m.pressure-v.memberPressure)*stepSize;
+                v.memberSlide+=(m.slide-v.memberSlide)*stepSize;
+            }
+            float touch=std::min(1.f,pressure+v.memberPressure);
             int index = int(&v - voices);
             float bias = std::sin(47.3f * (index + 1)), tol = p[Variation] * bias;
             // Two bipolar performance sources per voice. MIDI 64 and middle C are neutral.
@@ -1867,7 +2008,7 @@ struct Engine {
             v.lagEnv += (env * env - v.lagEnv) / (1 + sr * p[LagTime]);
             v.ms += 1 / sr;
             float mod[11]{},
-                src[] = {0, 0, 0, env, amp, v.velocity, wheel, pressure, (v.note - 60) / 60.f, v.random, 0, 0, 0, 0};
+                src[] = {0, 0, 0, env, amp, v.velocity, wheel, touch, (v.note - 60) / 60.f, v.random, 0, 0, 0, 0};
             for (int j = 0; j < 2; j++) {
                 float x = v.lfo[j];
                 src[j + 1] = modulationWave(int(p[Shape1 + 2 * j]), x, v.hold[j]);
@@ -1886,7 +2027,7 @@ struct Engine {
                 cv *= p[OnL1 + j] * std::min(1.f, v.ms / (.000001f + p[Delay1 + j]));
                 v.monitor[j] = cv;
             }
-            mod[7] = mapped(0) + pressure*p[PressureLevel];
+            mod[7] = mapped(0) + touch*p[PressureLevel];
             mod[0] = mapped(1) * .8f;
             mod[5] = mapped(2);
             mod[6] = mapped(3);
@@ -1927,6 +2068,9 @@ struct Engine {
                     for (int col = 0; col < 8; col++)
                         direct[col] += p[base + col] * f;
                 }
+            if (seq.cursor >= 0)
+                for (int j = 0; j < 2; ++j)
+                    mod[int(p[SeqDestA + j])] += seq.lane[j];
             if (p[OnMatrix])
                 for (int j = Matrix; j < Fx; j += 3)
                     mod[int(p[j + 1])] += src[int(p[j])] * p[j + 2];
@@ -1965,10 +2109,10 @@ struct Engine {
             bool dual = bank == 3 || bank == 0;
             // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
-                          src[1] * (p[Vib] * .65f + pressure * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
+                          src[1] * (p[Vib] * .65f + touch * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
             pitch += p[PitchEnv] * sources[int(p[PitchCRoute])];
             pitch += route(MixPitch);
-            pitch += velocity * p[VelocityPitch] + position * p[KeyPitch] + controllerPitch;
+            pitch += velocity * p[VelocityPitch] + position * p[KeyPitch] + controllerPitch + v.memberPitch;
             pitch += p[PitchDepth] * sources[secondPitchSource(int(p[PitchSource]))];
             float base = 220 / sr * std::exp2((pitch - 69) / 12);
             // Fixed card calibration plus independent, slowly moving VCO offsets.
@@ -2011,7 +2155,7 @@ struct Engine {
                         tol * (.115f + .018f * key) + p[Drift] * .044f * drift;
             oct += p[SquareDepth] * v.lagEnv + p[AddDepth] * (amp + wheel);
             oct += route(MixCut);
-            oct += pressure*p[PressureCut]+wheel*p[WheelCut];
+            oct += touch*p[PressureCut]+wheel*p[WheelCut]+3.f*v.memberSlide;
             float fc = p[Cut] * std::exp2(clamp(oct, -14.f, 14.f));
             float q = clamp(p[Res] + mod[5] + direct[5] + .014f * tol, 0.f, 1.f),
                   drive = std::exp2(3.3f * clamp(p[Drive] + mod[6], 0.f, 1.f) - .75f);

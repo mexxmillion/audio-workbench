@@ -1,6 +1,23 @@
-# Ember 1.18.2
+# Ember 1.19.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
+
+## Live step sequencer
+
+On **ARP / SEQ**, press **Steps On** and play a note or chord. This enables the arp and selects Up if the pattern was Off. The header ARP key bypasses both. Steps Off keeps the classic arp running. For a single repeating root, set Octaves to 1. Play starts immediately from the first step. Host follows tempo, independent of transport position. Hold keeps a chord until you replace it. A new latched chord cancels pending repeats.
+
+- Use **LEN** with the minus and plus keys, drag vertically or scroll to set 1–32 steps. The grid fits the active length. Shortening a loop preserves hidden edits.
+- Pick a root and scale manually. Chromatic uses semitones. Other scales snap each arp note to the closest scale tone, rounding ties down. Zero plays that tone. +3 moves up three scale steps. C major from C gives F at +3 and A at +5. Scroll the pitch view or press the ±5 keys to reach offsets up to ±24. Zero resets the view.
+- Paint pitches across columns. Click an existing note for a rest, Shift-drag for ties, or click a step number to cycle play, rest and tie. A tie sustains the preceding note. A missed chance breaks the tie.
+- Select one lower lane to draw. Shift-drag or scroll for fine edits. Right-drag resets values. Velocity scales incoming velocity. Length multiplies the division by ¼ to 4. Gate scales the shared gate. Chance runs once per step. Repeat fits 1–5 attacks inside the step.
+- **Mod A** and **Mod B** add bipolar movement to the selected destinations. They advance once per step, including rests. Use the keys under Target to give each lane its own 1–32 step loop. Click its number to relink. Try a 12-step pitch grid with a 7-step cutoff lane and a 5-step pan lane. The arrows rotate the pattern. Dice Row changes the selected lower lane. Clear resets active cells. Undo swaps with the last grid edit.
+- **Import / Export** here shares an `.emberseq` pattern with its key, timing, arp controls and modulation. **Presets → Export** writes a full `.ember` sound including the pattern and MPE setting. Import loads it. Save preset keeps a local copy. Older sounds open with sequencing and MPE off.
+
+## MPE input
+
+Select a lower or upper zone on **Expression** under Mod Wheel / Bend. Match the member pitch range to the controller at 12, 24 or 48 semitones. The manager channel is 1 for lower or 16 for upper. The remaining channels carry one note each. Member pressure feeds the aftertouch mappings. CC74 moves cutoff up or down three octaves around 64. Global bend retains its own range. A zone change clears sounding notes. Route MPE directly to Ember to preserve the channel of each note. The internal arp follows the selected source channel. Simultaneous unisons play independently in poly mode and share a pitch slot in the arp.
+
+Run `clang++ -std=c++17 -O3 SequencerTest.cpp -o seqtest && ./seqtest` for live triggering, scale, independent loop, timing and MPE checks.
 
 ## Chorus
 
@@ -18,7 +35,7 @@ Run `clang++ -std=c++17 -O3 ChorusTest.cpp -o chorustest && ./chorustest` to che
 
 ## Arpeggiator timing
 
-On Arp & LFO, turn Division clockwise for faster steps. Straight, dotted and triplet values share one scale ordered by duration. Drag the knob to see the base interval in milliseconds at the current tempo. Swing alternates longer and shorter steps around this interval.
+On LFO / ENV, turn Division clockwise for faster steps. Straight, dotted and triplet values share one scale ordered by duration. Drag the knob to see the base interval in milliseconds at the current tempo. Swing alternates longer and shorter steps around this interval.
 
 At 120 BPM, a quarter note takes 500 ms. Next clockwise comes a dotted eighth at 375 ms, then a quarter-note triplet at 333.3 ms and an eighth at 250 ms.
 
@@ -26,7 +43,7 @@ Synced modulation rates also speed up clockwise. Delay and pre-delay time increa
 
 ## Beat sync and Chaos
 
-On **Arp & LFO**, set Clock to Host to follow the DAW, or Internal to use Tempo. Host falls back to Tempo when the host supplies no BPM. Tempo sync sets the cycle length. Key reset and phase remain independent of transport position.
+On **LFO / ENV**, set Clock to Host to follow the DAW, or Internal to use Tempo. Host falls back to Tempo when the host supplies no BPM. Tempo sync sets the cycle length. Key reset and phase remain independent of transport position.
 
 Press **1 Sync** or **2 Sync** above the keyboard, or **3 Sync** in the LFO 3 row. The illuminated key switches the rate dial to beat divisions. Turn it off to return to your free rate. The editor remembers the last division used by each switch while open. D means dotted and T means triplet. Bar values assume four quarter notes.
 
@@ -49,7 +66,7 @@ The upper window shows the program number, category and name alongside stereo ou
 
 ## Playing Ember
 
-The eleven panel keys open Sound, Voice, Signal, Analog, Expression, Arp & LFO, Modulation, Matrix, Effects, Space and Presets directly. The 1100 × 830 editor keeps the performance controls above the keyboard on every page.
+The twelve panel keys open Sound, Voice, Signal, Analog, Expression, ARP / SEQ, LFO / ENV, Modulation, Matrix, Effects, Space and Presets directly. The 1100 × 830 editor keeps the performance controls above the keyboard on every page.
 
 ### LFO mix and voice controls
 
@@ -57,7 +74,7 @@ The two LFO OUT traces show the last half second of modulation from the newest h
 
 1. Hold a note. Set the filter cutoff near 800 Hz. Choose LFO 2 under Cutoff in the lower strip and turn its depth to +1.5 octaves. Try Triangle at 0.5 Hz.
 2. Choose Mix under Cutoff and set LFO 1 to a different rate. Turn LFO Mix to blend the two. The readout gives the LFO 1 and LFO 2 shares. Dragging the blend enables both sources. A single enabled LFO plays at full depth through the direct Mix selection.
-3. Pitch, Cutoff, Amp, Width and Pan have independent source selectors. Env 1 follows the amp envelope, Env 2 follows the filter envelope and Env 3 uses its own ADSR on Arp & LFO. LFO 3 is available independently of the LFO 1/2 blend. Width affects pulse waves and becomes Shape for the Digital bank. These depths add to existing modulation and matrix routes. Use Arp & LFO for sync, restart, phase and delay.
+3. Pitch, Cutoff, Amp, Width and Pan have independent source selectors. Env 1 follows the amp envelope, Env 2 follows the filter envelope and Env 3 uses its own ADSR on LFO / ENV. LFO 3 is available independently of the LFO 1/2 blend. Width affects pulse waves and becomes Shape for the Digital bank. These depths add to existing modulation and matrix routes. Use LFO / ENV for sync, restart, phase and delay.
 4. Click Voice above the keys to switch between poly and mono. Mono Env toggles Legato and Retrigger. Priority cycles through Last, Low and High. Glide Mode switches between Always and Overlap. Try Mono, Legato, Overlap and 120 ms glide. Hold the first key while playing another to slide. The first note after a reset starts at its own pitch.
 
 Drag **Bend** or **Mod** vertically beside the on-screen keyboard. Bend returns to center when released. Mod holds its value until moved or double-clicked to zero. Hold Shift for fine control. Both wheels follow incoming MIDI and control Ember internally. Their positions are temporary.
@@ -77,7 +94,7 @@ On **Analog**, adjust voice pairing, VCO spread, pitch wander, phase reset, drif
 
 ## ENV 3 and LFO 3
 
-Open **Arp & LFO** and play a note. Four live traces follow LFO 1, LFO 2, LFO 3 and ENV 3 on the newest sounding voice. The envelope trace runs from zero at the bottom to full scale at the top. LFO traces are bipolar.
+Open **LFO / ENV** and play a note. Four live traces follow LFO 1, LFO 2, LFO 3 and ENV 3 on the newest sounding voice. The envelope trace runs from zero at the bottom to full scale at the top. LFO traces are bipolar.
 
 **ENV 3** is an auxiliary ADSR with its own Attack, Decay, Sustain, Release and Curve. Positive curves settle early and negative curves settle late during decay and release. Mono Legato keeps it running across overlapping notes. Retrigger restarts it. The minimum Release setting, AD, lets a zero-sustain contour finish through the amp tail on early key-up. With sustain above zero the minimum releases immediately.
 
@@ -115,7 +132,7 @@ On Presets, search by name or category and choose All banks, Factory or User. Si
 
 Save the current sound by entering a name, choosing a category and clicking Save preset. Factory sounds stay unchanged. Saving an existing user name in the same category requires a second click on Replace preset. A different name or category creates another copy.
 
-The library uses ~/Music/Ember/Presets across plugin formats and standalone. Show folder opens it for sharing .ember files. Use Open file to load a file from elsewhere and Save preset to keep a local copy. Refresh rescans the folder. DAW project state embeds the settings, name and category independently of the file. The preset includes synth, routing and FX parameters. It excludes live MIDI notes and effect tails.
+The library uses ~/Music/Ember/Presets across plugin formats and standalone. Show folder opens it for sharing .ember files. Use Import to load a file from elsewhere and Save preset to keep a local copy. Refresh rescans the folder. DAW project state embeds the settings, name and category independently of the file. The preset includes synth, routing and FX parameters. It excludes live MIDI notes and effect tails.
 
 ## Play the 1.7 patches
 
@@ -184,7 +201,7 @@ Click **INIT** to start with one saw, an open filter, no active modulation and a
 
 ### Original analog modules
 
-The three dropdowns across the top of Sound change the signal path. The two dropdowns beside the envelope displays and the LFO type keys on Arp & LFO select the other four modules. Common controls like cutoff and mix levels follow you between models. Model-specific controls are remembered when hidden. Switching models during a sustained note can create a transient.
+The three dropdowns across the top of Sound change the signal path. The two dropdowns beside the envelope displays and the LFO type keys on LFO / ENV select the other four modules. Common controls like cutoff and mix levels follow you between models. Model-specific controls are remembered when hidden. Switching models during a sustained note can create a transient.
 
 | Slot | Choices and controls |
 | --- | --- |
@@ -196,7 +213,7 @@ The three dropdowns across the top of Sound change the signal path. The two drop
 
 Use **Voice** for pulse width, pitch range, sub and noise options, mixer balance, drift and tracking. A fixed tracking choice overrides the Key track dial. A muted source stays muted across changes. The J bank uses A for saw and B for pulse. B and C pitch routes only affect independent oscillators.
 
-On **Arp & LFO**, turn ARP on in the header and hold a chord. Host uses project tempo with internal fallback. The pattern starts with the first held note and does not chase transport position. Hold latches a chord until the next chord or Panic. The header FX switch bypasses the whole rack, preserving per-effect switches. Enabling an individual effect also wakes the rack.
+On **LFO / ENV**, turn ARP on in the header and hold a chord. Host uses project tempo with internal fallback. The pattern starts with the first held note and does not chase transport position. Hold latches a chord until the next chord or Panic. The header FX switch bypasses the whole rack, preserving per-effect switches. Enabling an individual effect also wakes the rack.
 
 **Modulation** has six rows for the three envelopes and three LFOs. Each column controls one destination. Dragging a depth enables the corresponding direct routing and LFO. Try LFO 2 to Width on a pulse. **Matrix** offers six source, destination and amount groups. Env mix uses the Matrix blend knob. LFO mix uses the performance strip blend and keeps the original matrix scaling for muted LFOs. Enable the LFO itself for matrix modulation.
 

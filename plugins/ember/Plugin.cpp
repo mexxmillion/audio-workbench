@@ -28,6 +28,8 @@ static bool steppedDial(int i) {
            i == Clock2 || i == Clock3;
 }
 static String formatted(int i, float v) {
+    if (i >= SeqEnable)
+        return String(roundToInt(v));
     if (steppedDial(i))
         return StringArray::fromTokens(specs[i].options, "|", "")[roundToInt(v)];
     if ((i >= AuxDirect && i <= EndDirect))
@@ -185,9 +187,11 @@ struct DivisionDial : private Slider::Listener {
 
 static State::ParameterLayout layout() {
     State::ParameterLayout l;
+    const auto defaults = preset(0);
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= ChorusModel     ? 12
+        ParameterID id(idFor(i), i >= MpeZone         ? 13
+                                 : i >= ChorusModel   ? 12
                                  : i >= AuxSustain    ? 11
                                  : i >= PitchEnv      ? 10
                                  : i >= DirtModel     ? 9
@@ -201,7 +205,7 @@ static State::ParameterLayout layout() {
                                                       : 1);
         if (s.options)
             l.add(std::make_unique<AudioParameterChoice>(
-                id, labelFor(i), StringArray::fromTokens(s.options, "|", ""), int(preset(0)[i])));
+                id, labelFor(i), StringArray::fromTokens(s.options, "|", ""), int(defaults[i])));
         else {
             NormalisableRange<float> r(s.lo, s.hi, integerControl(i) ? 1.f : 0.f);
             if (s.log)
@@ -226,7 +230,7 @@ static State::ParameterLayout layout() {
                         return t.containsChar('%') || v > 1 ? v * .01f : v;
                     return t.endsWith("ms") ? v * .001f : v;
                 });
-            l.add(std::make_unique<AudioParameterFloat>(id, labelFor(i), r, preset(0)[i], attr));
+            l.add(std::make_unique<AudioParameterFloat>(id, labelFor(i), r, defaults[i], attr));
         }
     }
     return l;
@@ -239,6 +243,8 @@ struct Instrument : AudioProcessor {
     State state{*this, nullptr, "Ember", layout()};
     Engine engine;
     MidiKeyboardState keys;
+    std::atomic<int> laneStep[2]{{-1}, {-1}};
+    std::atomic<int> playStep{-1};
     std::atomic<int> lastVelocity{0}, lastPressure{0}, lastWheel{0};
     // GUI performance gestures are transient. The audio thread owns engine state.
     static constexpr float idleWheel = -2.f;
@@ -277,6 +283,7 @@ struct Instrument : AudioProcessor {
         resetNotes = true;
     }
     const String getName() const override { return "Ember"; }
+    bool supportsMPE() const override { return true; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 60; }
@@ -338,12 +345,20 @@ struct Instrument : AudioProcessor {
             while (it != midi.end() && (*it).samplePosition <= j) {
                 auto m = (*it).getMessage();
                 ++it;
+                int channel = m.getChannel();
+                auto *member = engine.isMember(channel) ? &engine.members[channel] : nullptr;
                 if (m.isNoteOn())
                     lastVelocity = m.getVelocity();
                 if (m.isNoteOnOrOff())
-                    engine.note(m.getNoteNumber(), m.getFloatVelocity() * (m.isNoteOn() ? 1 : 0));
+                    engine.note(m.getNoteNumber(), m.getFloatVelocity() * (m.isNoteOn() ? 1 : 0), channel);
                 else if (m.isAllNotesOff() || m.isAllSoundOff())
                     engine.panic();
+                else if (member && m.isPitchWheel())
+                    member->bend = (m.getPitchWheelValue() - 8192) / 8192.f;
+                else if (member && m.isChannelPressure())
+                    member->pressure = m.getChannelPressureValue() / 127.f;
+                else if (member && m.isControllerOfType(74))
+                    member->slide = (m.getControllerValue() - 64) / (m.getControllerValue() < 64 ? 64.f : 63.f);
                 else if (m.isPitchWheel())
                     engine.bend = (m.getPitchWheelValue() - 8192) / 8192.f;
                 else if (m.isChannelPressure())
@@ -363,8 +378,16 @@ struct Instrument : AudioProcessor {
         }
         outputPeaks.push(0, peakL);
         outputPeaks.push(1, peakR);
+        playStep = engine.seq.cursor;
+        for (int k = 0; k < 2; k++)
+            laneStep[k] = engine.seq.position[k];
         lastBend = engine.bend;
-        lastPressure = roundToInt(engine.pressure * 127);
+        float meterPressure = engine.pressure;
+        if (engine.zone)
+            for (const auto &v : engine.voices)
+                if (v.on)
+                    meterPressure = std::max(meterPressure, v.memberPressure);
+        lastPressure = roundToInt(meterPressure * 127);
         lastWheel = roundToInt(engine.wheel * 127);
         midi.clear();
     }
@@ -639,8 +662,10 @@ struct PerformanceWheel : Component {
         g.fillRect(float(cx - 11), y - 1, 22.f, 2.f);
     }
 };
+#include "Sequencer.h"
 struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
+    StepPanel grid{synth};
     StereoDisplay stereo{synth.outputPeaks};
     ScopeFeed scopeFeed{synth.lfoHistory, synth.values};
     LfoDisplay lfoDisplay{scopeFeed};
@@ -747,7 +772,7 @@ struct Editor : AudioProcessorEditor, private Timer {
     int spacePage = 0, shownHP = -1, fxChoice = -1;
     Image panel = ImageFileFormat::loadFrom(BinaryData::Panel_png, BinaryData::Panel_pngSize);
     static constexpr int expressionPage = 6;
-    static constexpr int panelOrder[] = {0, 1, 8, 7, expressionPage, 2, 3, 4, 5, 9, 10};
+    static constexpr int panelOrder[] = {0, 1, 8, 7, expressionPage, 11, 2, 3, 4, 5, 9, 10};
     static bool responseKeys(int i) {
         return i == ChorusModel || i == LReset1 || i == LReset2 || i == Reset3 || i == Type1 || i == Type2 ||
                i == Wave3;
@@ -838,7 +863,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (!enabled(Bypass))
             change(Bypass, 0);
     }
-    TextButton tabs[11], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
+    TextButton tabs[12], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
     struct Control {
         Label label;
         Slider knob;
@@ -851,7 +876,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         std::unique_ptr<State::ComboBoxAttachment> ca;
         int gate = -1;
     };
-    Control controls[Count];
+    Control controls[SeqEnable];
     TextButton chaosStrip[2];
     int page = 0, shownBank = -1, shownMix = -1, shownFilter = -1, styles[2]{-1, -1}, ltype[2]{-1, -1};
     Patch backup{};
@@ -968,6 +993,9 @@ struct Editor : AudioProcessorEditor, private Timer {
         : AudioProcessorEditor(s), synth(s), keyboard(s.keys, MidiKeyboardComponent::horizontalKeyboard),
           browser(s, folder) {
         setLookAndFeel(&skin);
+        addChildComponent(grid);
+        grid.setBounds(21, 212, 1058, 381);
+        grid.set = [this](int id, float v) { change(id, v); };
         auto modes = StringArray::fromTokens(specs[DirtModel].options, "|", "");
         for (int k = 0; k < 8; k++) {
             auto &key = dirtKeys[k];
@@ -1024,8 +1052,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                 browser.loadEntry(i);
             menu.setSelectedId(browser.currentIndex() + 1, dontSendNotification);
         };
-        const char *titles[] = {"SOUND",      "VOICE",  "ARP & LFO", "MODULATION", "MATRIX", "EFFECTS",
-                                "EXPRESSION", "ANALOG", "SIGNAL",    "SPACE",      "PRESETS"};
+        const char *titles[] = {"SOUND",      "VOICE",  "LFO / ENV", "MODULATION", "MATRIX",  "EFFECTS",
+                                "EXPRESSION", "ANALOG", "SIGNAL",    "SPACE",      "PRESETS", "ARP / SEQ"};
         for (int i = 0; i < 4; ++i) {
             addChildComponent(routes[i]);
             routes[i].getProperties().set("route", true);
@@ -1044,7 +1072,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             addChildComponent(key);
             key.getProperties().set("rocker", true);
             key.setMouseCursor(MouseCursor::PointingHandCursor);
-            key.setTooltip(labelFor(id) + " • Click to switch between free time and beats.");
+            key.setTooltip(labelFor(id) + "  /  Click to switch between free time and beats.");
             key.onClick = [this, id] {
                 auto &b = beatKey(id);
                 if (value(id)) {
@@ -1077,7 +1105,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         };
         maps.onClick = [this] { tabs[expressionPage].onClick(); };
         lfoLink.onClick = [this] { tabs[2].onClick(); };
-        for (int j = 0; j < 11; j++) {
+        for (int j = 0; j < 12; j++) {
             auto &t = tabs[j];
             t.getProperties().set("selector", true);
             addChildComponent(t);
@@ -1104,7 +1132,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             timerCallback();
             repaint();
         };
-        for (int i = 0; i < Count; i++) {
+        for (int i = 0; i < SeqEnable; i++) {
             auto &c = controls[i];
             auto spec = specs[i];
             addChildComponent(c.label);
@@ -1294,7 +1322,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (page == expressionPage) {
             int hovered = moving;
             if (hovered < 0)
-                for (int i = 0; i < Count; ++i) {
+                for (int i = 0; i < SeqEnable; ++i) {
                     auto &c = controls[i];
                     if (c.knob.isVisible() && (c.knob.isMouseOver(true) || c.label.isMouseOver(true))) {
                         hovered = i;
@@ -1344,7 +1372,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         if (shownGeneration != synth.generation.load())
             updateIdentity();
-        for (int i = 0; i < Count; i++) {
+        for (int i = 0; i < SeqEnable; i++) {
             auto &c = controls[i];
             if (c.button.isVisible()) {
                 if (responseKeys(i)) {
@@ -1560,10 +1588,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         put(Gain, 1002, 0, 75, 74, "-");
         int xKey = 22;
         for (int id : panelOrder) {
-            int width = id == 3 || id == expressionPage ? 119
-                        : id == 2                       ? 106
-                        : id == 0 || id == 1 || id == 9 ? 84
-                                                        : 92;
+            constexpr int widths[] = {80, 77, 91, 112, 78, 84, 108, 80, 78, 76, 94, 98};
+            int width = widths[id];
             tabs[id].setVisible(true);
             tabs[id].setBounds(xKey + 1, 76, width - 2, 29);
             tabs[id].setToggleState(page == id, dontSendNotification);
@@ -1571,6 +1597,12 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         browser.setBounds(21, 113, 1058, 480);
         browser.setVisible(page == 10);
+        grid.setVisible(page == 11);
+        if (page == 11) {
+            box(21, 113, 1058, 96, "ARPEGGIATOR");
+            row(180, 120, 887, 83, {Arp, Rate, Oct, Gate, Swing, Latch, Tempo, Sync}, OnArp);
+            grid.timerCallback();
+        }
         pitchWheel.setBounds(24, 743, 46, 76);
         modWheel.setBounds(70, 743, 46, 76);
         keyboard.setBounds(121, 743, 958, 76);
@@ -1849,6 +1881,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             }
             box(21, 475, 525, 118, "AFTERTOUCH");
             box(554, 475, 525, 118, "MOD WHEEL  /  BEND");
+            put(MpeZone, 564, 562, 158, 28, "-");
             put(PressurePitch, 195, 486, 69, 100, "Pitch");
             put(Touch, 264, 486, 69, 100, "Vibrato");
             put(PressureCut, 333, 486, 69, 100, "Cutoff");
@@ -2350,13 +2383,13 @@ struct Editor : AudioProcessorEditor, private Timer {
             text("AUXILIARY", 33, 547, 130, 24, 12, cream, false);
         }
         const char *hints[] = {
-            "Choose a source below each modulation dial. Edit ENV 3 and LFO 3 on Arp & LFO.",
+            "Choose a source below each modulation dial. Edit ENV 3 and LFO 3 on LFO / ENV.",
             "Set oscillator tuning here. Use Pitch above the keyboard for modulation depth.",
             "Sync follows the selected clock. Chaos adds smooth drift. Detail adds faster movement.",
             "Each row sends one source to eight destinations. Center a dial to remove that connection.",
             "Choose a source and target, then turn Amount. LFO mix uses the blend knob above the keyboard.",
-            "Press Sync to switch between free timing and beat divisions. Set host or internal tempo on Arp & "
-            "LFO.",
+            "Press Sync to switch between free timing and beat divisions. Set host or internal tempo on ARP / "
+            "SEQ.",
             "Positive sustain raises the held level. Positive attack, decay and release lengthen those stages. "
             "Double-click a mapping to reset.",
             "Pair uses two of 12 voices per key. Select a D filter on Sound to use the Cascade circuit. Adjust "
@@ -2365,12 +2398,20 @@ struct Editor : AudioProcessorEditor, private Timer {
             "low return.",
             "Loading an FX preset activates its engine and the FX rack. Free sync uses the time dial. Echo feeds "
             "reverb.",
-            "Double-click a sound to load it. Save creates a user copy. Open file loads a portable .ember "
-            "preset."};
+            "Double-click a sound to load it. Save creates a user copy. Import loads a portable .ember "
+            "preset.",
+            "Draw notes  /  Click again for rest  /  Shift ties  /  Scroll to move view  /  Drag LEN for loop "
+            "size  /  Shift-drag for fine edits"};
         auto help = page == expressionPage ? expressionHelp(hoverParam) : String();
         if (page)
             text(
                 help.isNotEmpty() ? help
+                : page == 11 && grid.focusRow >= LaneA
+                    ? "Draw modulation above or below zero. Use - / + under Target for an independent loop. Click "
+                      "its length to relink."
+                : page == expressionPage && value(MpeZone)
+                    ? "MPE uses member pressure, pitch bend and CC74 for cutoff. Match the zone and bend range to "
+                      "your controller."
                 : page == 5 && !enabled(Bypass)
                     ? "FX rack is off. Click FX OFF above or turn on an effect to hear the rack."
                 : page == 9 && !value(EchoEngine + spacePage)
