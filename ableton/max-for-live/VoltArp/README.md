@@ -1,4 +1,13 @@
-# Volt Arp • 1.1
+# Volt Arp • 1.2
+
+## Acid quick start
+
+On a fresh MIDI track put Volt Arp first and Soundings VoltCore second. Start Live, click the gold name, choose Acid Flux in the bottom row and click PLAY C1. Stop with PANIC. If an older instance still shows three rows, add a fresh instance. Saved patterns keep their own notes, so select Acid Teeth again to hear the revision.
+
+Click Accent at bottom right, then click the value under a step to switch between 88 and 122. Gold means accented. Slide connects the marked step to the next played pitch on the adjacent step. Choose different pitches for a glide. Try switching the first slide off and on in Acid Flux. A rest breaks that connection. Use Gate for short notes and Repeat for doubles. The ACID interval palette by itself changes only two pitch rows.
+
+In the seven bottom-row presets and Acid Teeth, first attacks keep the programmed accent class when you play softly. Repeats lose ten velocity units per hit. Changed pitches overlap by up to 10 ms. The synth sets the glide speed independently. Use VoltCore’s Cutoff and Envelope to adjust brightness, Resonance for squelch and Glide for pitch travel.
+
 
 ## Quick play
 

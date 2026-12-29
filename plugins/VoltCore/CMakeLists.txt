@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(VoltCore VERSION 1.0.0)
+set(CMAKE_CXX_STANDARD 17)
+add_subdirectory("${JUCE_DIR}" juce)
+juce_add_plugin(VoltCore VST3_AUTO_MANIFEST FALSE COMPANY_NAME Soundings PLUGIN_MANUFACTURER_CODE Snds PLUGIN_CODE VtCr FORMATS AU VST3 PRODUCT_NAME VoltCore BUNDLE_ID studio.soundings.VoltCore IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE VST3_CATEGORIES Instrument Synth)
+target_sources(VoltCore PRIVATE Plugin.cpp)
+target_compile_definitions(VoltCore PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(VoltCore PRIVATE juce::juce_audio_processors)

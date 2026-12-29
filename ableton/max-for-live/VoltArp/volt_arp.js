@@ -15,7 +15,7 @@ var offsets=[0,-12,0,7,12,19],rows=['+19','+12','+7','ROOT','-12'];
 // pitch cells, order, swing, repeated hits, slides, reuse base, velocity accents
 var presets=[
  ['Relay 01','0204202030242024',0,12,[6,12],[3,10],[4,11],[1,4,8,14]],
- ['Acid Teeth','2203204022034202',0,17,[1,6,13],[0,3,8,11,15],[1,4,9],[0,4,8,11,15]],
+ ['Acid Teeth','2403204023034204',0,17,[1,6,13],[0,3,8,11,15],[1,4,9],[0,4,8,11,15]],
  ['Kick Pocket','0024022000240232',0,6,[2,10],[5,13],[],[2,6,10,14]],
  ['Split Rail','2042020420302402',1,11,[3,10],[2,12],[2,3,7,13],[0,5,10,15]],
  ['Low Orbit','1220102210201420',3,14,[7,14],[0,6,13],[2,7],[1,6,10,14]],
@@ -42,7 +42,25 @@ var photos=[
 ];
 var picker=false,previewing=false,order=[12,13,14,15,16,17,18,19,20,0,1,2,3,4,5,6,7,8,9,10,11];
 for(var bankIndex=0;bankIndex<photos.length;bankIndex++)presets.push([photos[bankIndex][0]]);
-function previewKey(){return patch>=12?photos[patch-12][1]:36}
+// Pitch row digits, palette, swing, outgoing slides, accents, doubles, long gates.
+var acid=[
+ ['Acid Flux','2302402240232042',3,4,[0,3,7,11,14],[0,3,7,10,14],[6],[1,8]],
+ ['Rubber Dub','2024023022024032',0,13,[2,5,11,14],[0,3,6,9,12],[8],[0,12]],
+ ['Night Coil','2232020422302403',1,2,[1,2,7,9,12,15],[0,2,7,10,13],[],[5]],
+ ['Pulse Lock','0242024202320242',2,9,[1,6,9,14],[2,5,10,13],[3,11],[]],
+ ['Hot Wire','2023420320243024',3,0,[2,3,7,10,11,15],[0,4,7,11,14],[8],[0]],
+ ['Low Spring','2204203024202232',0,18,[3,8,9,13,14],[1,4,8,12,14],[6],[4,10]],
+ ['Soft Reset','2032024202240234',1,6,[2,5,6,10,13,14,15],[0,5,9,13],[],[0,7]]
+];
+for(bankIndex=0;bankIndex<acid.length;bankIndex++){presets.push([acid[bankIndex][0]]);order.push(21+bankIndex)}
+function acidPatch(f){
+ flavour(f[2]);steps=[];mode=page=dirty=transpose=0;rate=1;len=16;swing=f[3];
+ for(var i=0;i<32;i++){
+  var pitch=Number(f[1].charAt(i))||0;
+  steps.push([pitch,has(f[5],i)?122:82+i*7%19,has(f[6],i)?2:1,+has(f[4],i),has(f[7],i)?155:[52,38,72,47][i%4],0,100,0]);
+ }
+}
+function previewKey(){return patch>=21?36:patch>=12?photos[patch-12][1]:36}
 function audition(){
  clearVoice();previewing=!previewing;
  notes=previewing?[previewKey()]:down.slice().sort(function(a,b){return a-b});
@@ -64,7 +82,7 @@ function photo(k){
 function clamp(n,l,h){return Math.max(l,Math.min(h,n))}
 function has(a,i){return a.indexOf(i)>=0}
 function loadPatch(k){
- patch=(k+presets.length)%presets.length;if(patch>=12){photo(patch-12);return}flavour([0,3,0,0,2,4,1,0,2,1,3,0][patch]);var p=presets[patch];steps=[];mode=p[2];rate=1;len=p[1].length;swing=p[3];page=dirty=0;transpose=0;
+ patch=(k+presets.length)%presets.length;if(patch>=21){acidPatch(acid[patch-21]);return}if(patch>=12){photo(patch-12);return}flavour([0,3,0,0,2,4,1,0,2,1,3,0][patch]);var p=presets[patch];steps=[];mode=p[2];rate=1;len=p[1].length;swing=p[3];page=dirty=0;transpose=0;
  for(var i=0;i<32;i++)steps.push([Number(p[1].charAt(i))||0,has(p[7],i)?124:86+(i*7)%16,has(p[4],i)?2:1,+has(p[5],i),i%3?56:74,+has(p[6],i),100,0]);
  if(patch==1){steps[13][2]=3;steps[4][7]=8}
  if(patch==8){steps[15][6]=55;steps[6][7]=14}
@@ -89,7 +107,9 @@ function later(ms,fn){
  pending.push(t);t.schedule(Math.max(1,ms));return t;
 }
 function cancel(t){var i=pending.indexOf(t);if(i>=0){pending.splice(i,1);t.cancel();t.freepeer()}}
-function silence(){if(voice>=0)outlet(0,[voice,0]);voice=-1;offTask=null;carry=false}
+var tail=-1,tailTask=null;
+function endTail(){if(tail>=0)outlet(0,[tail,0]);tail=-1;tailTask=null}
+function silence(){cancel(tailTask);endTail();if(voice>=0)outlet(0,[voice,0]);voice=-1;offTask=null;carry=false}
 function clearVoice(){while(pending.length)cancel(pending[0]);silence();cursor=0;previous=-1;head=lastTick=-1}
 function stop(){previewing=false;clearVoice();notes=[];down=[];velocity={};g.redraw()}
 function notifydeleted(){stop()}
@@ -119,10 +139,10 @@ function base(reuse){
  cursor++;previous=notes[j];return previous;
 }
 function fire(p,v,ms,slide){
- cancel(offTask);
+ cancel(offTask);cancel(tailTask);endTail();
  if(voice>=0&&(!carry||voice==p))silence();
  outlet(0,[p,v]);
- if(voice>=0)outlet(0,[voice,0]);
+ if(voice>=0){tail=voice;tailTask=later(Math.min(10,ms*.5),endTail)}
  voice=p;carry=slide;offTask=later(ms,silence);
 }
 function delayAt(n){return ((n%2?swing:0)+steps[n%len][7])*.01}
@@ -142,6 +162,7 @@ function list(t,bpm,run){
  var b=base(s[5]),pitch=clamp(b+offsets[s[0]]+transpose*12,0,127);
  var unit=7500*div/Math.max(1,bpm),start=delayAt(n),span=1+delayAt(n+1)-start;
  var width=unit*span/s[2],vel=clamp(Math.round(s[1]*(.55+.45*velocity[b]/110)),1,127);
+ if(patch>=21||patch==1)vel=s[1]>=110?Math.max(112,vel):Math.min(108,vel);
  for(var j=0;j<s[2];j++){
   var leg=s[3]&&j==s[2]-1&&steps[(head+1)%len][0];
   hit(pitch,Math.max(1,vel-j*10),unit*start+j*width,leg?width+12:Math.max(2,(s[2]==1&&s[4]>=100?unit*s[4]/100-2:Math.min(width-2,width*s[4]/100))),leg);
@@ -179,16 +200,16 @@ function paint(){
    if(s[3])box(x+28,y+5,15,3,coral);
    if(s[5])box(x+34,y+1,4,3,pale);
   }
-  var val=s[lane+1],h=limits[lane][1];
+  var val=lane==7?+(s[1]>=110):s[lane+1],h=lane==7?1:limits[lane][1];
   box(x,116,40,20,bg);box(x,134,Math.round(40*val/h),2,on&&s[0]?mint:0x465463);
   txt(h==1?(val?'ON':'-'):lane==1?'x'+val:val,x+20,129,on&&s[0]?(h==1&&val?coral:pale):0x657489,11);
   if(now)box(x,45,40,2,mint);
  }
- txt(params[lane].toUpperCase(),58,130,mint,11);
+ txt(lane==7?'ACCENT':params[lane].toUpperCase(),58,130,mint,11);
  for(k=0;k<7;k++)btn(114+96*k,141,93,22,params[k],lane==k);
  btn(795,34,59,23,'< Rot');btn(858,34,61,23,'Rot >');
  btn(795,61,124,23,'Copy page');btn(795,88,124,23,'Vary');
- btn(795,115,124,23,'Clear page');txt('SHIFT + CLICK',857,151,dim,10);txt('to go back',857,162,dim,9);
+ btn(795,115,124,23,'Clear page');btn(795,141,124,22,'Accent',lane==7);
  btn(8,141,98,22,flavours[palette]+' +');
  for(j=0;j<16;j++){
   i=page*16+j;s=steps[i];
@@ -199,12 +220,12 @@ function paint(){
  }
  if(picker){
   box(0,29,928,139,ink);
-  txt('BASSLINES',61,55,gold,11);txt('STABS  /  ARP',61,96,mint,11);txt('ARP',61,137,dim,11);
+  txt('BASSLINES',61,53,gold,11);txt('STABS  /  ARP',61,85,mint,11);txt('ARP',61,117,dim,11);txt('ACID',61,149,coral,11);
   for(j=0;j<order.length;j++){
-   var id=order[j],left=114+j%7*115,top=34+Math.floor(j/7)*41;
-   box(left,top,110,36,id==patch?mint:id>=19?0x153c40:id>=12?0x3b3227:bg);
-   txt(presets[id][0],left+55,top+16,id==patch?ink:id>=19?mint:id>=12?gold:pale,12);
-   txt(id>=12?(id>=19?'STAB  ':'BASS  ')+pitchName(photos[id-12][1]):id==11?'EMPTY':modes[presets[id][2]].toUpperCase(),left+55,top+29,id==patch?ink:dim,9);
+   var id=order[j],left=114+j%7*115,top=32+Math.floor(j/7)*33;
+   box(left,top,110,30,id==patch?mint:id>=21?0x41252b:id>=19?0x153c40:id>=12?0x3b3227:bg);
+   txt(presets[id][0],left+55,top+13,id==patch?ink:id>=21?coral:id>=19?mint:id>=12?gold:pale,12);
+   txt(id>=21?'ACID  C1':id>=12?(id>=19?'STAB  ':'BASS  ')+pitchName(photos[id-12][1]):id==11?'EMPTY':modes[presets[id][2]].toUpperCase(),left+55,top+25,id==patch?ink:dim,9);
   }
  }
 }
@@ -221,7 +242,7 @@ function onclick(x,y,but,cmd,shift){
  drag=null;var d=shift?-1:1,i,j;
  if(picker){
   picker=false;
-  if(y>=34&&y<152&&x>=114&&x<919&&(y-34)%41<36)selectPatch(order[Math.floor((x-114)/115)+7*Math.floor((y-34)/41)]);
+  if(y>=32&&y<164&&x>=114&&x<919&&(y-32)%33<30)selectPatch(order[Math.floor((x-114)/115)+7*Math.floor((y-32)/33)]);
   g.redraw();return;
  }
  if(y>=30&&y<50&&x<110){audition();return}
@@ -242,7 +263,7 @@ function onclick(x,y,but,cmd,shift){
  }else if(x<114){
   if(y>=140){edit();flavour((palette+6+d)%6);changed();return}if(y>=50&&y<106){page=y<79?0:1;g.redraw()}return;
  }else if(x>=791){
-  if(y>=139)return;
+  if(y>=139){lane=7;g.redraw();return}
   edit();
   if(y<59)rotate(x<856?-1:1);
   else if(y<86){for(i=0;i<16;i++)steps[(1-page)*16+i]=steps[page*16+i].slice();page=1-page;len=32}
@@ -255,6 +276,7 @@ function onclick(x,y,but,cmd,shift){
   if(y<48){len=j+1}
   else if(y<114){var p=clamp(5-Math.floor((y-48)/13),1,5);s[0]=s[0]==p?0:p;drag=['draw',s[0]];len=Math.max(j+1,len)}
   else{
+   if(lane==7){s[1]=s[1]>=110?88:122;changed();return}
    var l=limits[lane],v=s[lane+1];drag=['val',y,v,j];
    if(l[1]==1)s[lane+1]=1-v;
    else if(lane==1)s[2]=1+(v-1+d+4)%4;

@@ -69,3 +69,23 @@ for(let k=0;k<9;k++){
  s.key(38,99);assert(!s.previewing);assert.deepEqual(s.notes,[38]);s.stop();balanced()
 }
 console.log("All 9 photo presets passed note, pitch, length, velocity, preview and keyboard takeover checks")
+for(let k of [1,21,22,23,24,25,26,27]){
+ start(k);
+ if(k>=21){s.onclick(200,14);s.onclick(138+(k-21)*115,144);assert.equal(s.patch,k)}
+ s.onclick(821,152);s.paint();
+ const old=s.steps[0][1];s.onclick(130,122);assert.equal(s.steps[0][1]>=110,old<110);
+ s.onclick(783,16);assert.equal(s.steps[0][1],old);
+ s.key(36,65);
+ let count=0;
+ for(let i=0;i<16;i++){
+  const row=s.steps[i],next=s.steps[(i+1)%16];
+  if(row[3]){assert(row[0]&&next[0]&&row[0]!=next[0]);count++}
+ }
+ for(let i=0;i<=16;i++)tick(i);
+ until(1970);s.stop();balanced();
+ let held=new Set(),overlaps=[];for(let [t,p,v] of events){if(v){if(held.size)overlaps.push(t);held.add(p)}else{if(held.size==2)assert(t-overlaps.at(-1)>4);held.delete(p)}}
+ assert.equal(overlaps.length,count);
+ assert(events.some(e=>e[2]>=110));
+}
+start(21);s.audition();tick(0);tick(1);until(126);assert(s.tail>=0);s.stop();balanced();
+console.log('Acid presets, soft input accents, timed overlaps, stop during glide OK')
