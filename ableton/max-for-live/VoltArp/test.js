@@ -26,11 +26,11 @@ function midi(){
 }
 const clips=[];
 for(let k=0;k<s.presets.length;k++){
- start(k);s.key(36,110);if(s.mode){s.key(39,90);s.key(43,104)}
+ start(k);s.key(s.previewKey(),110);if(s.mode){s.key(39,90);s.key(43,104)}
  let save=s.getvalueof();s.loadPatch(0);s.setvalueof(...save);assert.deepEqual(s.getvalueof(),save);
  for(let i=0;i<32;i++){tick(i);s.paint()}
  until(3840);s.stop();balanced();assert(k==11?!events.length:events.length>0);
- if(k<11&&process.argv[2]){let name=s.presets[k][0];fs.writeFileSync(process.argv[2]+'/'+name+'.mid',midi());clips.push({name,events})}
+ if(k!=11&&process.argv[2]){let name=s.presets[k][0];fs.writeFileSync(process.argv[2]+'/'+name+'.mid',midi());clips.push({name,events})}
 }
 if(process.argv[2])fs.writeFileSync(process.argv[2]+'/notes.json',JSON.stringify(clips));
 start(11);s.key(36,110);s.key(40,90);s.mode=1;
@@ -56,3 +56,16 @@ assert.equal(patch.lines.length,26);
 const wires=patch.lines.map(({patchline:p})=>p.source.join(":")+"-"+p.destination.join(":"));
 for(let w of ["obj-7:0-obj-8:0","obj-8:0-obj-9:0","obj-9:0-obj-1:0","obj-1:0-obj-10:0","obj-10:0-obj-11:0","obj-5:0-obj-1:0","obj-15:0-obj-1:0"])assert(wires.includes(w));
 console.log('PASS • preset recall, output, timing, slide order, latch, panic, queue cancellation, loop, undo, lane editing and device wiring');
+
+for(let k=0;k<9;k++){
+ start(0);s.onclick(200,15);assert(s.picker);s.paint();
+ s.onclick(134+115*(k%7),46+41*Math.floor(k/7));assert.equal(s.patch,k+12);
+ s.onclick(35,39);assert(s.previewing);for(let i=0;i<16;i++)tick(i);until(1920);
+ const spec=s.photos[k][2];assert.equal(events.length,2*[10,12,8,10,12,11,16,8,4][k]);
+ spec.forEach(([pos,offset,length,v],i)=>{
+   assert.deepEqual(events[i*2],[pos*120,s.previewKey()+offset,v]);
+   assert.deepEqual(events[i*2+1],[(pos+length)*120-2,s.previewKey()+offset,0])
+ });
+ s.key(38,99);assert(!s.previewing);assert.deepEqual(s.notes,[38]);s.stop();balanced()
+}
+console.log("All 9 photo presets passed note, pitch, length, velocity, preview and keyboard takeover checks")

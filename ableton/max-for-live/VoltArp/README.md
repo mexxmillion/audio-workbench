@@ -1,4 +1,16 @@
-# Volt Arp • 1.0
+# Volt Arp • 1.1
+
+## Quick play
+
+Put Volt Arp before a synth. Start Live at 125 BPM. Click PLAY G1 on the left. Click the gold preset name, then pick any tile. The arrows also change patterns during playback. Press STOP in the device to end the audition. A real MIDI note takes over immediately. Stop and restart the preview if you want the demo root back.
+
+The top seven tiles are Naxos, Archon, Medusa, Colossus, Apollo, Pyre and Cerberus. The first two tiles below them are Akkad and Basalt. The remaining tiles are the original bank. Existing saved patterns keep their preset numbers. Reload the device if the old controls are still visible.
+
+The nine transcriptions use the visible piano-roll grids and repeat the bar twice for the MIDI exports. The seven bass roots use a playable bass octave in Live. Velocities and gates are estimates. The stabs use G#1 and D#1 inferred from the keyboard markings, with even velocity. Use a short pluck or chord-stab instrument for these single-note triggers. All nine patterns transpose to your incoming note. Octave mode adds +10 and +15 for the passing notes. The new Gate range supports 100, 200, 300 and 400 percent for one to four sixteenth steps at the default rate. A new attack ends the preceding note.
+
+For the MIDI clips, drag one onto a synth track without Volt Arp. Clip playback follows the Set tempo.
+
+## Keyboard mode
 
 Put Volt Arp before an instrument on a MIDI track in Live 12 Suite. Start Live’s transport, then hold C1 or draw a long C1 in a looping clip. For the first test choose Acid Teeth at 125 BPM. Use a mono synth with legato glide around 60 ms, a resonant low-pass filter and velocity routed to filter envelope amount. The device generates MIDI on channel 1 and passes controller data through. It makes no sound by itself.
 
@@ -22,7 +34,7 @@ Select a lane at the bottom and change a value just above it. Click to toggle or
 | Velocity | 1–127, scaled by how hard you play |
 | Repeat | 1–4 attacks within the step, with softer echoes |
 | Slide | Extends the last hit into an adjacent step. A new pitch starts before the previous note ends. Repeated pitches retrigger. Enable legato glide on the instrument. |
-| Gate | 8–100% of each subdivision, with a small retrigger gap |
+| Gate | 8–400% for a single hit, up to 100% for repeated hits, with a small retrigger gap |
 | Same | Reuses the previous chord tone without advancing the arpeggio |
 | Chance | Probability for the whole step |
 | Late | Delays an individual step by up to 35% of the grid interval |
@@ -31,6 +43,6 @@ Copy page duplicates the visible half into the other half and sets a 32-step loo
 
 ## Extras
 
-The audition plays Kick Pocket, Acid Teeth, Split Rail and Chrome Run for two bars each, starting at 0, 3.84, 7.68 and 11.52 seconds. The separate MIDI pack contains two-bar examples of all 11 presets. Drop those clips directly on an instrument track without Volt Arp to avoid processing them twice.
+The original v1.0 audition plays Kick Pocket, Acid Teeth, Split Rail and Chrome Run for two bars each, starting at 0, 3.84, 7.68 and 11.52 seconds. The v1.1 photo pack has the nine new patterns. The original pack has 11 patterns. Drop those clips directly on an instrument track without Volt Arp to avoid processing them twice.
 
 Run python3 build.py on macOS with Live 12 Suite installed to regenerate the patch. Run node test.js to simulate the MIDI and panel callbacks. Pass an existing directory as the first argument to export clips and event data. The tests do not exercise the Max runtime or measure real-time scheduler jitter.
