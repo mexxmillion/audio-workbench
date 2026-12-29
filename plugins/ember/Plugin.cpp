@@ -22,6 +22,12 @@ static String labelFor(int i) {
            specs[i].name;
 }
 static String formatted(int i, float v) {
+    if (i == PitchEnv)
+        return String(v, 2) + " st";
+    if (i == PitchAttack || i == PitchDecay)
+        return String(v, v < 10 ? 1 : 0) + " ms";
+    if (i == PitchCurve)
+        return std::abs(v) < .005f ? "Linear" : String(v * 100, 0) + "%";
     if (i == DirtHP)
         return v < .01f ? "Off" : String(v, 1) + " Hz";
     if (i == DirtTrim)
@@ -115,7 +121,8 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= DirtModel       ? 9
+        ParameterID id(idFor(i), i >= PitchEnv        ? 10
+                                 : i >= DirtModel     ? 9
                                  : i >= MixPitch      ? 8
                                  : i >= VelocityPitch ? 7
                                  : i >= PressureCut   ? 6
@@ -133,9 +140,9 @@ static State::ParameterLayout layout() {
                 r = NormalisableRange<float>(
                     s.lo, s.hi, [](float a, float b, float x) { return a * std::pow(b / a, x); },
                     [](float a, float b, float x) { return std::log(x / a) / std::log(b / a); });
-            if (i == DirtHP || i == Glide || i == Speed || i == Spin)
+            if (i == PitchAttack || i == DirtHP || i == Glide || i == Speed || i == Spin)
                 r.skew = .45f;
-            if ((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth ||
+            if ((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth || i == PitchEnv ||
                 (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
                 r.skew = .44f;
                 r.symmetricSkew = true;
@@ -430,7 +437,7 @@ struct Skin : Hardware {
             return;
         }
         if (key || rocker || b.getProperties().contains("deck")) {
-            g.setFont(key ? silk(12.2f, .035f) : silk(11.6f, .015f));
+            g.setFont(key ? silk(10.7f, .055f) : silk(10.4f, .04f));
             g.setColour(!b.isEnabled() ? cream.withAlpha(.48f) : key && b.getToggleState() ? copper : cream);
             g.drawFittedText(b.getButtonText().toUpperCase(), area.translated(0, key || rocker ? 2 : 0),
                              Justification::centred, 1);
@@ -441,7 +448,7 @@ struct Skin : Hardware {
             g.fillRect(area.getCentreX() - 17, 3, 34, 2);
         }
         g.setColour(b.getToggleState() || hover ? cream : Colour(0xffccc4b9));
-        g.setFont(silk(12.4f));
+        g.setFont(silk(10.8f, .05f));
         auto str = b.getButtonText();
         if (str == "<" || str == ">") {
             float x = area.getCentreX(), y = area.getCentreY(), d = str == "<" ? -4 : 4;
@@ -659,7 +666,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             return {};
         }
     }
-    TextButton maps{"Velocity & key response"}, lfoLink{"Vibrato settings"};
+    TextButton scoop{"SCOOP  -2 st"}, maps{"Velocity & key response"}, lfoLink{"Vibrato settings"};
     static Point<int> meterOrigin(int k) {
         return k == 0 ? Point<int>(353, 127) : Point<int>(34 + 533 * (k - 1), 516);
     }
@@ -695,10 +702,10 @@ struct Editor : AudioProcessorEditor, private Timer {
             g.setColour(copper);
             g.drawRoundedRectangle(r, 7, 1.5f);
             g.setColour(cream);
-            g.setFont(Font(FontOptions(14.f, Font::bold)));
+            g.setFont(panelHeading());
             g.drawFittedText(name, 7, 5, getWidth() - 14, 19, Justification::centred, 1);
             g.setColour(copper);
-            g.setFont(Font(FontOptions(21.f, Font::bold)));
+            g.setFont(digits(18.f));
             g.drawText(amount, 5, 23, getWidth() - 10, 31, Justification::centred);
         }
     } bubble;
@@ -858,6 +865,14 @@ struct Editor : AudioProcessorEditor, private Timer {
             key->getProperties().set("route", true);
             key->setMouseCursor(MouseCursor::PointingHandCursor);
         }
+        addChildComponent(scoop);
+        scoop.getProperties().set("deck", true);
+        scoop.onClick = [this] {
+            change(PitchAttack, 0);
+            change(PitchDecay, 100);
+            change(PitchCurve, 0);
+            change(PitchEnv, -2);
+        };
         maps.onClick = [this] { tabs[expressionPage].onClick(); };
         lfoLink.onClick = [this] { tabs[2].onClick(); };
         for (int j = 0; j < 11; j++) {
@@ -893,7 +908,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             addChildComponent(c.label);
             c.label.setJustificationType(Justification::centred);
             c.label.setColour(Label::textColourId, cream);
-            c.label.setFont(silk(12.9f, .04f));
+            c.label.setFont(dialCaption());
             if (voiceKey(i)) {
                 addChildComponent(c.button);
                 c.button.setTitle(labelFor(i));
@@ -942,8 +957,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                     c.knob.textFromValueFunction = [](double v) { return "OUT " + String(v, 1) + "dB"; };
                     c.knob.updateText();
                 }
-                c.knob.setMouseDragSensitivity((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth ? 270
-                                                                                                        : 175);
+                c.knob.setMouseDragSensitivity(
+                    (i >= VelocityPitch && i <= MixPitch) || i == PitchDepth || i == PitchEnv ? 270 : 175);
                 c.knob.setDoubleClickReturnValue(true, preset(9)[i]);
             }
             if (c.ca || c.sa) {
@@ -957,7 +972,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                     };
                 if (c.sa)
                     c.knob.onDragStart = [this, i] {
-                        if (i == Dirt || i == Tone || i > DirtModel)
+                        if (i == Dirt || i == Tone || (i > DirtModel && i <= DirtTrim))
                             enableDirt();
                         moving = i;
                         readout(i);
@@ -1420,8 +1435,12 @@ struct Editor : AudioProcessorEditor, private Timer {
                 box(x, 417, 525, 204, j ? "F ENV" : "AMP", copper);
                 put(StyleA + j, x + 67, 422, 125, 31, "-");
                 if (!j) {
-                    put(PitchDepth, x + 10, 531, 84, 85, "Pitch mod");
-                    put(PitchSource, x + 94, 539, 98, 60, "Source");
+                    put(PitchDepth, x + 10, 530, 84, 71, "Pitch mod");
+                    put(PitchSource, x + 94, 533, 98, 60, "Source");
+                } else {
+                    put(PitchEnv, x + 7, 532, 67, 84, "Pitch env");
+                    put(PitchDecay, x + 74, 532, 61, 84, "Decay");
+                    put(PitchCurve, x + 135, 532, 60, 84, "Curve");
                 }
                 bool sliders = styles[j] == 1;
                 for (int k = 0; k < 4; k++)
@@ -1458,8 +1477,13 @@ struct Editor : AudioProcessorEditor, private Timer {
                 row(28, 264, 1042, 79, {SubForm, Color, SubSrc, Blend, FM, PWM, FilterFM});
             box(21, 355, 1058, 114, "VOICE CHARACTER");
             row(28, 385, 1042, 79, {StyleA, StyleF, Follow, Drift, Variation, Spread, Pan});
-            box(21, 476, 800, 117, "VOICE & TIMING");
-            row(27, 506, 787, 81, {Retrig, EnvTiming, PairTune, PairPan});
+            box(21, 476, 412, 117, "VOICE & TIMING");
+            row(27, 506, 400, 81, {Retrig, EnvTiming, PairTune, PairPan});
+            box(441, 476, 380, 117, "PITCH ENVELOPE");
+            put(PitchEnv, 448, 505, 92, 83, "Amount");
+            put(PitchAttack, 540, 505, 92, 83, "Attack");
+            put(PitchDecay, 632, 505, 92, 83, "Decay");
+            put(PitchCurve, 724, 505, 92, 83, "Curve");
             box(829, 476, 250, 117, "PITCH MOD");
             put(PitchDepth, 839, 505, 107, 83, "Depth");
             put(PitchSource, 950, 506, 118, 73, "Source");
@@ -1504,7 +1528,9 @@ struct Editor : AudioProcessorEditor, private Timer {
             put(CrossE, 472, 500, 156, 88);
         }
         maps.setVisible(page == 0);
-        maps.setBounds(565, 548, 178, 40);
+        maps.setBounds(33, 601, 178, 21);
+        scoop.setVisible(page == 1);
+        scoop.setBounds(707, 480, 103, 24);
         lfoLink.setVisible(page == expressionPage);
         lfoLink.setBounds(34, 561, 160, 23);
         if (page == expressionPage) {
@@ -1745,7 +1771,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.setColour(phosphor.withAlpha(.8f));
         g.setFont(digits(10.8f));
         g.drawFittedText(programCaption, 205, 14, 167, 15, Justification::centred, 1);
-        g.setFont(silk(10.4f, .12f));
+        g.setFont(silk(10.2f, .12f));
         g.setColour(cream);
         g.drawText("MEMORY", 700, 8, 115, 17, Justification::centred);
         g.drawText("FUNCTION", 823, 8, 115, 17, Justification::centred);
@@ -1759,7 +1785,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         auto text = [&](String str, int x, int y, int w, int h, float size, Colour color, bool center = true) {
             g.setColour(color);
-            g.setFont(silk(size, size > 13 ? .01f : .045f));
+            g.setFont(silk(size * .88f, size > 13 ? .025f : .06f));
             g.drawText(str, x, y, w, h, center ? Justification::centred : Justification::centredLeft);
         };
         g.setColour(copper);
@@ -1776,7 +1802,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.setFont(Font(FontOptions("Avenir Next", "Heavy Italic", 25.f)).withExtraKerningFactor(.055f));
         g.setColour(cream);
         g.drawFittedText("EMBER", 65, 16, 100, 30, Justification::centred, 1);
-        g.setFont(silk(9.8f, .23f));
+        g.setFont(silk(10.2f, .22f));
         g.drawFittedText("COPPER SOUND", 30, 46, 136, 14, Justification::centred, 1);
         g.setColour(Colour(0x46000000));
         g.fillRect(21, 626, 1058, 114);
@@ -1808,12 +1834,12 @@ struct Editor : AudioProcessorEditor, private Timer {
                 g.drawHorizontalLine(card.y - 4, card.x + 7, card.x + card.w - 7);
             }
             if (card.text.isNotEmpty()) {
-                g.setFont(silk(14.2f, .08f));
+                g.setFont(panelHeading());
                 g.setColour(cream);
                 g.drawFittedText(card.text, x, y - 12, card.w - 18, 24, Justification::centredLeft, 1);
                 int end = x + roundToInt(GlyphArrangement::getStringWidth(g.getCurrentFont(), card.text));
                 g.setColour(copper);
-                g.fillRect(x, y + 10, std::min(card.w - 24, end - x), 2);
+                g.fillRect(x, y + 9, std::min(card.w - 24, end - x), 1);
             }
             if (!page && card.y == 113) {
                 float x = card.x + card.w - 11, y = card.y + card.h - 11;
@@ -1982,8 +2008,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             text(enabled(OnArp) ? "ARP ON" : "Use ARP above to start", 196, 121, 220, 23, 14, cream, false);
         const char *hints[] = {
             "Pitch mod uses LFO 1 or the filter envelope. Drag the J noise fader for fine level control.",
-            "Calibrated ADSR reaches the displayed times and levels before modulation. Legacy recalls the "
-            "original curves.",
+            "Scoop starts two semitones low and reaches the key in 100 ms. Pitch Mod adds separately. Set Amount "
+            "to zero to clear the scoop.",
             "Set rate and mix below. Turn Pitch, Cutoff, Amp, Width or Pan to hear the LFOs. Choose Hz for free "
             "rate.",
             "Each row sends one source to eight destinations. Center a dial to remove that connection.",

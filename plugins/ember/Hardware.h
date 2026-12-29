@@ -1,6 +1,12 @@
 // Lettering is sized by role. Keep readouts aligned as the value changes.
 static Font silk(float height, float spacing = .05f) {
-    return Font(FontOptions("Avenir Next", "Demi Bold", height)).withExtraKerningFactor(spacing);
+    return Font(FontOptions("Helvetica Neue", "Medium", height)).withExtraKerningFactor(spacing);
+}
+static Font panelHeading() {
+    return Font(FontOptions("Helvetica Neue", "Bold", 11.6f)).withExtraKerningFactor(.095f);
+}
+static Font dialCaption() {
+    return silk(10.7f, .055f);
 }
 static Font digits(float height) {
     return Font(FontOptions("Menlo", height, Font::plain));
@@ -10,11 +16,11 @@ struct Hardware : LookAndFeel_V4 {
     int family;
     explicit Hardware(int model) : family(model) {}
     Font getComboBoxFont(ComboBox &b) override {
-        return b.getProperties().contains("patch") ? digits(16) : silk(14.f, .015f);
+        return b.getProperties().contains("patch") ? digits(15) : silk(11.9f, .02f);
     }
     Label *createSliderTextBox(Slider &s) override {
         auto *label = LookAndFeel_V4::createSliderTextBox(s);
-        label->setFont(digits(s.getProperties().contains("master") ? 11.4f : 12.9f));
+        label->setFont(digits(s.getProperties().contains("master") ? 11.4f : 12.1f));
         label->setBorderSize(BorderSize<int>(0));
         return label;
     }

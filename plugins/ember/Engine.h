@@ -219,6 +219,7 @@ enum Param {
     MixPitch, MixCut, MixLevel, MixWidth, MixPan, MonoTrigger, GlideMode, NotePriority,
     PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute,
     DirtModel, DirtHP, DirtBias, DirtShape, CrushBits, CrushHold, DirtMix, DirtTrim,
+    PitchEnv, PitchAttack, PitchDecay, PitchCurve,
     Count
 };
 struct Spec {
@@ -560,7 +561,11 @@ inline constexpr Spec specs[] = {
     {"Crush bits",2,16,8},
     {"Crush hold",1,64,5},
     {"Distortion mix",0,1,1},
-    {"Distortion trim",-24,6,0}};
+    {"Distortion trim",-24,6,0},
+    {"Pitch envelope",-24,24,0},
+    {"Pitch attack",0,2000,0},
+    {"Pitch decay",1,5000,100,nullptr,true},
+    {"Pitch curve",-1,1,0}};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1355,7 +1360,41 @@ struct HighPassStage {
         return bite ? sat(high + (bite == 1 ? .16f : -.22f) * v) : high;
     }
 };
+// Bipolar one-shot in semitones. Only note triggers restart it, including
+// mono Retrigger but excluding overlapping notes in Legato mode.
+struct PitchContour {
+    double phase = 0;
+    bool attacking = false;
+    void trigger() {
+        phase = 0;
+        attacking = true;
+    }
+    float tick(const Patch &p, float sr) {
+        if (attacking && p[PitchAttack] > 0) {
+            float result = float(phase) * p[PitchEnv];
+            phase += 1000.0 / (sr * double(p[PitchAttack]));
+            if (phase >= 1.0 - 1.e-10) {
+                phase = 0;
+                attacking = false;
+            }
+            return result;
+        }
+        if (attacking) {
+            attacking = false;
+            phase = 0;
+        }
+        if (phase >= 1.0 - 1.e-10)
+            return 0;
+        float t = float(phase);
+        phase += 1000.0 / (sr * double(p[PitchDecay]));
+        // Positive curvature settles early, negative curvature settles late.
+        float remaining = 1 - t;
+        float shaped = p[PitchCurve] >= 0 ? remaining * remaining * remaining : 1 - t * t * t;
+        return p[PitchEnv] * (remaining + std::abs(p[PitchCurve]) * (shaped - remaining));
+    }
+};
 struct Voice {
+    PitchContour pitchContour;
     DigitalOsc digital[2];
     HighPassStage highPass;
     int lastHP = 0;
@@ -1474,6 +1513,7 @@ struct Engine {
             v.on = true;
             v.pitch = slide ? from : n;
             if (!legato) {
+                v.pitchContour.trigger();
                 v.amp.trigger();
                 v.filter.trigger();
             }
@@ -1786,6 +1826,7 @@ struct Engine {
             // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
                           src[1] * (p[Vib] * .65f + pressure * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
+            pitch += v.pitchContour.tick(p, sr);
             pitch += route(MixPitch);
             pitch += velocity * p[VelocityPitch] + position * p[KeyPitch] + controllerPitch;
             pitch += p[PitchDepth] * (p[PitchSource] ? env : src[1]);

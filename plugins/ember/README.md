@@ -1,4 +1,4 @@
-# Ember 1.14.1
+# Ember 1.15.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
@@ -38,13 +38,21 @@ Use Presets → Open File for the optional Solar Brass - Touch preset in the Pre
 
 On **Analog**, adjust voice pairing, VCO spread, pitch wander, phase reset, drift, tolerance and stereo position. Filter circuit controls apply to the D Series.
 
+## Independent pitch envelope
+
+On Voice, press **Scoop −2 st** to start each triggered note two semitones low and reach normal tuning in 100 ms. This sets Amount to −2 st, Attack to 0 ms, Decay to 100 ms and Curve to Linear. ENVs 1 and 2 keep their settings. The Sound panel also exposes Pitch Env (Amount), Decay and Curve under the filter graph.
+
+Amount ranges from −24 to +24 semitones. With zero Attack the note starts at the full offset. A longer Attack takes the pitch from normal tuning to that offset before Decay brings it home. Positive Curve settles earlier and negative Curve later. Set Amount to zero to disable. Mono Legato continues the contour across overlapping notes. Mono Retrigger restarts it. Other pitch routes add independently, so zero any previous ENV 2 pitch depth to hear the scoop alone.
+
+Run `clang++ -std=c++17 -O3 PitchTest.cpp -o pitchtest && ./pitchtest` to measure oscillator pitch and verify timing, shape and mono triggering.
+
 ## Pitch modulation and mixer controls
 
 On Sound, use Pitch mod below the AMP graph or open Voice for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are above the keyboard. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
-Version 1.8 patches and sessions load with zero pitch depth. Ember 1.13 reads formats 1–5 using Classic distortion and neutral additional controls. Formats before 5 default the modulation mix depths to zero. New .ember files use format 6 and need Ember 1.13 or later.
+Version 1.8 patches and sessions load with zero pitch depth. Ember 1.13 reads formats 1–5 using Classic distortion and neutral additional controls. Formats before 5 default the modulation mix depths to zero. Formats 1–6 load with Pitch Env at zero. New .ember files use format 7 and need Ember 1.15 or later.
 
 ## Distortion
 

@@ -197,6 +197,13 @@ int main() {
         ed.stereo.sample(now);
         CHECK(ed.stereo.channels[0].level > -48 && ed.stereo.channels[1].level > -48);
         snap("HiFi.png");
+        ed.tabs[1].onClick();
+        ed.scoop.onClick();
+        ed.timerCallback();
+        snap("PitchVoice.png");
+        ed.tabs[0].onClick();
+        snap("PitchSound.png");
+        ed.change(PitchEnv, 0);
         ed.stereo.sample(now + 300);
         CHECK(ed.stereo.channels[0].peak > ed.stereo.channels[0].level);
         ed.stereo.sample(now + 3000);
@@ -435,6 +442,16 @@ int main() {
     ed.change(MixCut, 2.f);
     ed.change(CutRoute, 2);
     ed.change(MonoTrigger, 1);
+    ed.tabs[1].onClick();
+    CHECK(ed.scoop.isVisible());
+    auto oldDecay = ed.value(FD);
+    ed.scoop.onClick();
+    CHECK(std::abs(ed.value(PitchEnv) + 2) < .001 && std::abs(ed.value(PitchDecay) - 100) < .01);
+    CHECK(ed.value(FD) == oldDecay && ed.value(PitchDepth) == -3.75f);
+
+    ed.tabs[0].onClick();
+    CHECK(!ed.scoop.isVisible() && ed.controls[PitchEnv].knob.isVisible());
+    ed.tabs[10].onClick();
     ed.change(DirtModel, 6);
     ed.change(CrushBits, 4);
     ed.change(DirtMix, .73f);
@@ -446,7 +463,14 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 6);
+    CHECK(int(doc["version"]) == 7);
+    doc.getDynamicObject()->setProperty("version", 6);
+    for (int i = PitchEnv; i < Count; ++i)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto v6 = folder.getChildFile("v6.json");
+    CHECK(v6.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry legacy6;
+    CHECK(bank.read(v6, legacy6) && legacy6.data[PitchEnv] == 0 && legacy6.data[PitchDecay] == 100);
     doc.getDynamicObject()->setProperty("version", 5);
     for (int i = DirtModel; i < Count; i++)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));
