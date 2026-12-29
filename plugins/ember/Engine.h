@@ -216,6 +216,8 @@ enum Param {
     PitchSource,
     PressureCut, PressureLevel, WheelCut, WheelVib,
     VelocityPitch, KeyPitch, PressurePitch, WheelPitch,
+    MixPitch, MixCut, MixLevel, MixWidth, MixPan, MonoTrigger, GlideMode, NotePriority,
+    PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute,
     Count
 };
 struct Spec {
@@ -536,7 +538,20 @@ inline constexpr Spec specs[] = {
     {"Velocity pitch", -12,12,0},
     {"Key pitch", -12,12,0},
     {"Aftertouch pitch", -12,12,0},
-    {"Mod wheel pitch", -12,12,0}};
+    {"Mod wheel pitch", -12,12,0},
+    {"LFO mix pitch", -12, 12, 0},
+    {"LFO mix cutoff", -6, 6, 0},
+    {"LFO mix level", -1, 1, 0},
+    {"LFO mix width", -1, 1, 0},
+    {"LFO mix pan", -1, 1, 0},
+    {"Mono envelopes", 0, 1, 0, "Legato|Retrigger"},
+    {"Glide mode", 0, 1, 0, "Always|Overlap"},
+    {"Mono priority",0,2,0,"Last|Low|High"},
+    {"Pitch source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
+    {"Cutoff source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
+    {"Level source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
+    {"Width source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
+    {"Pan source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"}};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1533,7 +1548,7 @@ struct Engine {
     uint64_t counter = 0;
     float held[128]{}, keys[128]{};
     uint64_t order[128]{};
-    bool pedal = false;
+    bool pedal = false, hasPitch = false;
     int step = 0, playing = -1, previous = 0;
     double until = 0, off = 0;
     float rnd() {
@@ -1552,7 +1567,7 @@ struct Engine {
             ramp[i - OnA] = p[i];
         rack = 1 - p[Bypass];
         power();
-        previous = int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode]);
+        previous = int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode]) + 64 * int(p[Mode]) * int(p[NotePriority]);
     }
     void panic() {
         fx.clearSpace();
@@ -1563,7 +1578,7 @@ struct Engine {
         step = 0;
         playing = -1;
         until = 0;
-        pedal = false;
+        pedal = hasPitch = false;
         controllerPitch = wheel = pressure = bend = 0;
     }
     void release(int n) {
@@ -1574,6 +1589,8 @@ struct Engine {
             }
     }
     void start(int n, float vel) {
+        const bool overlap = std::any_of(std::begin(voices),std::end(voices),[](const Voice &v){return v.on;});
+        const bool slide = p[Glide] && hasPitch && (!p[GlideMode] || overlap);
         int stride = p[StackMode] ? 2 : 1;
         Voice *ptr = &voices[0];
         if (!p[Mode])
@@ -1588,8 +1605,10 @@ struct Engine {
             }
         for (int layer = 0; layer < stride; layer++) {
             auto &v = ptr[layer];
-            bool legato = p[Mode] && v.on;
-            if (!v.amp.y) {
+            bool connected = p[Mode] && v.on;
+            bool legato = connected && !p[MonoTrigger];
+            float from = connected ? v.pitch : lastPitch;
+            if (!v.amp.y && !connected) {
                 v = Voice{};
                 v.pa = .5f + .499f * rnd();
                 v.pb = .5f + .499f * rnd();
@@ -1614,8 +1633,8 @@ struct Engine {
             v.age = ++counter;
             v.random = rnd();
             v.on = true;
+            v.pitch = slide ? from : n;
             if (!legato) {
-                v.pitch = p[Glide] ? lastPitch : n;
                 v.amp.trigger();
                 v.filter.trigger();
             }
@@ -1635,6 +1654,11 @@ struct Engine {
             }
         }
         lastPitch = n;
+        hasPitch = true;
+    }
+    bool preferred(int n,int current) const {
+        if(current<0)return true;
+        return p[NotePriority]==1?n<current:p[NotePriority]==2?n>current:order[n]>order[current];
     }
     void note(int n, float vel) {
         if (n < 0 || n > 127)
@@ -1647,6 +1671,7 @@ struct Engine {
             if (!p[Arp]) {
                 if (!p[Mode])
                     release(n);
+                else if(voices[0].on && n!=voices[0].note && !preferred(n,voices[0].note))return;
                 start(n, vel);
             }
         } else {
@@ -1658,7 +1683,7 @@ struct Engine {
                 if (p[Mode] && voices[0].note == n) {
                     int best = -1;
                     for (int i = 0; i < 128; i++)
-                        if (held[i] && (best < 0 || order[i] > order[best]))
+                        if (held[i] && preferred(i,best))
                             best = i;
                     if (best >= 0) {
                         start(best, held[best]);
@@ -1697,7 +1722,7 @@ struct Engine {
                 float tail = p[DReleaseA + j] == 1 ? p[D + j * 4] : .012f;
                 coeff[j * 4 + 3] = p[EnvTiming] ? 1.f / (sr * tail) : 1 - std::exp(-6.f / (sr * tail));
             }
-        int state = int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode]);
+        int state = int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode]) + 64 * int(p[Mode]) * int(p[NotePriority]);
         if (previous != state) {
             for (auto &v : voices) {
                 v.on = false;
@@ -1707,12 +1732,16 @@ struct Engine {
             step = 0;
             until = 0;
             previous = state;
+            int newest=-1;
             for (int i = 0; i < 128; i++) {
                 if (!pedal)
                     held[i] = keys[i];
-                if (held[i] && !p[Arp])
-                    start(i, held[i]);
+                if (held[i] && !p[Arp]) {
+                    if (!p[Mode]) start(i,held[i]);
+                    else if(preferred(i,newest)) newest=i;
+                }
             }
+            if(newest>=0) start(newest,held[newest]);
         }
     }
     void arp(float tempo) {
@@ -1842,6 +1871,14 @@ struct Engine {
             mod[3] = mapped(4);
             mod[8] = mapped(5);
             src[10] = src[1] + p[CrossL] * (src[2] - src[1]);
+            // Solo a single enabled oscillator at full depth. Preserve existing matrix blend behavior.
+            const float sources[] = {!p[OnL2] ? src[1] : !p[OnL1] ? src[2] : src[10],src[1],src[2],amp,env};
+            auto route=[&](int amount){
+                return sources[int(p[PitchRoute+amount-MixPitch])] * p[amount];
+            };
+            mod[3] += route(MixWidth);
+            mod[7] += route(MixLevel);
+            mod[8] += route(MixPan);
             src[11] = amp + p[CrossE] * (env - amp);
             float direct[8]{};
             if (p[OnDirect])
@@ -1888,6 +1925,7 @@ struct Engine {
             // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
                           src[1] * (p[Vib] * .65f + pressure * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
+            pitch += route(MixPitch);
             pitch += velocity * p[VelocityPitch] + position * p[KeyPitch] + controllerPitch;
             pitch += p[PitchDepth] * (p[PitchSource] ? env : src[1]);
             float base = 220 / sr * std::exp2((pitch - 69) / 12);
@@ -1930,6 +1968,7 @@ struct Engine {
                         (model == 2 ? p[PVel] * (v.velocity - .5f) : 0) + tracking * key + 5 * mod[0] + direct[4] +
                         tol * (.115f + .018f * key) + p[Drift] * .044f * drift;
             oct += p[SquareDepth] * v.lagEnv + p[AddDepth] * (amp + wheel);
+            oct += route(MixCut);
             oct += pressure*p[PressureCut]+wheel*p[WheelCut];
             float fc = p[Cut] * std::exp2(clamp(oct, -14.f, 14.f));
             float q = clamp(p[Res] + mod[5] + direct[5] + .014f * tol, 0.f, 1.f),

@@ -1,10 +1,17 @@
-# Ember 1.11.0
+# Ember 1.12.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
 ## Playing Ember
 
-Six panel keys open Sound, Expression, Analog, Arp & LFO, Effects and Presets. The Advanced menu holds Voice details, Signal & HPF, Modulation, Matrix and Space FX.
+The eleven panel keys open Sound, Voice, Signal, Analog, Expression, Arp & LFO, Modulation, Matrix, Effects, Space and Presets directly. The 1100 × 830 editor keeps the performance controls above the keyboard on every page.
+
+### LFO mix and voice controls
+
+1. Hold a note. Set the filter cutoff near 800 Hz. Choose LFO 2 under Cutoff in the lower strip and turn its depth to +1.5 octaves. Try Triangle at 0.5 Hz.
+2. Choose Mix under Cutoff and set LFO 1 to a different rate. Turn LFO Mix to blend the two. The readout gives the LFO 1 and LFO 2 shares. Dragging the blend enables both sources. A single enabled LFO plays at full depth through the direct Mix selection.
+3. Pitch, Cutoff, Amp, Width and Pan have independent source selectors. Env 1 follows the amp envelope and Env 2 follows the filter envelope. Width affects pulse waves and becomes Shape for the Digital bank. These depths add to existing modulation and matrix routes. Use Arp & LFO for sync, restart, phase and delay.
+4. Click Voice above the keys to switch between poly and mono. Mono Env toggles Legato and Retrigger. Priority cycles through Last, Low and High. Glide Mode switches between Always and Overlap. Try Mono, Legato, Overlap and 120 ms glide. Hold the first key while playing another to slide. The first note after a reset starts at its own pitch.
 
 Drag **Bend** or **Mod** vertically beside the on-screen keyboard. Bend returns to center when released. Mod holds its value until moved or double-clicked to zero. Hold Shift for fine control. Both wheels follow incoming MIDI and control Ember internally. Their positions are temporary.
 
@@ -23,11 +30,11 @@ On **Analog**, adjust voice pairing, VCO spread, pitch wander, phase reset, drif
 
 ## Pitch modulation and mixer controls
 
-On Sound, use Pitch mod below the AMP graph or open Advanced → Voice details for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are on Arp & LFO. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
+On Sound, use Pitch mod below the AMP graph or open Voice for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are above the keyboard. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
-Version 1.8 patches and sessions load with zero pitch depth. Ember 1.11 reads preset formats 1–3 with the four expression pitch amounts at zero. New .ember files use format 4 and need Ember 1.11 or later.
+Version 1.8 patches and sessions load with zero pitch depth. Ember 1.12 reads preset formats 1–4 with the new modulation depths at zero. New .ember files use format 5 and need Ember 1.12 or later.
 
 ## Presets
 
@@ -49,19 +56,19 @@ Choose Digital in the oscillator menu. Each oscillator has its own tuning, level
 
 The mixer menu adds Tube (asymmetric drive), Ring (blend the A and B product with their sum) and Fold (triangle wavefolding). Ring needs both sources audible for a fully wet signal. For host automation Digital bank overrides the original oscillator bank, and Mixer extension overrides the original mixer. This preserves the original choice ranges.
 
-Use Advanced → Signal & HPF to edit the HPF / feedback selector below the Sound mixer. Bypass leaves the new stage out. Pre and Bite process the mixer before the main filter, while Post follows the main filter. The bipolar depth uses the filter envelope. Bite adds saturation and two different resonance colors. Feedback returns a limited copy of the previous oversample to the mixer. It can operate alongside D Overdrive's own feedback. Start low.
+Use Signal to edit the HPF / feedback selector below the Sound mixer. Bypass leaves the new stage out. Pre and Bite process the mixer before the main filter, while Post follows the main filter. The bipolar depth uses the filter envelope. Bite adds saturation and two different resonance colors. Feedback returns a limited copy of the previous oversample to the mixer. It can operate alongside D Overdrive's own feedback. Start low.
 
 ## Space
 
 Echo and Reverb have independent engine selectors. New patches use TideEcho II and MoonHall II. The processors and preset data are adapted from the Soundings II source in this repository. They run inside Ember, with echo feeding reverb before master processing. Both offer 32 controls and 16 presets each. Loading an FX preset enables that processor and the rack. Effects provides quick controls. Use Free sync for manual time. Synced pulse gates follow the host beat position when the transport provides it. The delay buffers cap the longest times at approximately 6.2 seconds for echo and 4.2 seconds for reverb pre-delay.
 
-Sessions from before 1.7 restore Classic echo and reverb with the new HPF bypassed. Select the newer engine on Advanced → Space FX to opt in. Existing mix, room size and motion controls are shared where applicable. Other detailed parameters keep separate settings. Switching circuits during playback can create a transient. The digital and nonlinear models use 2x processing and extreme settings can still alias.
+Sessions from before 1.7 restore Classic echo and reverb with the new HPF bypassed. Select the newer engine on Space to opt in. Existing mix, room size and motion controls are shared where applicable. Other detailed parameters keep separate settings. Switching circuits during playback can create a transient. The digital and nonlinear models use 2x processing and extreme settings can still alias.
 
 ## Verification
 
 Build against JUCE 8.0.6 using the instructions below. Compile the individual test programs with clang++ -O3 -std=c++17. SignalTest.cpp exercises 2,100 signal paths, high-pass rejection and all 32 effect programs. It writes a stereo 48 kHz float32 audition of the three new patches to stdout. Redirect this to a file. EnvelopeTest.cpp measures segment times and sustain. MidiTest.cpp checks the 28 performance routes. Verify.cpp tests editor bindings, FX recall and state migration.
 
-Open Advanced → Voice details → Performance → ADSR timing. New patches use Calibrated. Sessions saved before 1.6.1 load in Legacy so you can compare the original behavior or switch to Calibrated without changing the patch.
+Open Voice → Voice & Timing → ADSR timing. New patches use Calibrated. Sessions saved before 1.6.1 load in Legacy so you can compare the original behavior or switch to Calibrated without changing the patch.
 
 In Calibrated mode attack reaches peak, decay reaches the sustain level and release reaches zero at the indicated durations. Sustain is a linear envelope value. The preview shows the base curve with minimum widths for short stages and an illustrative hold. D RC Tail can override release. Select Free for independent timing. To isolate ADSR start with Init. Key tracking, tolerance, velocity, MIDI mappings, filter lag and effects can change what you hear.
 
@@ -114,11 +121,11 @@ The three dropdowns across the top of Sound change the signal path. The two drop
 | Amp and filter envelopes | Choose each separately. D RC offers a free release, one linked to decay, or a short tail. J Digital uses faders and pitch-dependent rates. P Curve changes the response and adds velocity sensitivity. The preview sketches the base contour. |
 | LFO 1 and LFO 2 | Analog adds adjustable rate wander. Stepped quantizes the modulation level. Lag smooths transitions. Choose independent shapes, clocks, fades, reset behavior and start phase. The Global reset option uses the Voice setting. |
 
-Use **Advanced → Voice details** for pulse width, pitch range, sub and noise options, mixer balance, drift, tracking and poly or mono settings. A fixed tracking choice overrides the Key track dial. A muted source stays muted across changes. The J bank uses A for saw and B for pulse. B and C pitch routes only affect independent oscillators.
+Use **Voice** for pulse width, pitch range, sub and noise options, mixer balance, drift and tracking. A fixed tracking choice overrides the Key track dial. A muted source stays muted across changes. The J bank uses A for saw and B for pulse. B and C pitch routes only affect independent oscillators.
 
 On **Arp & LFO**, turn ARP on in the header and hold a chord. Host uses project tempo with internal fallback. The pattern starts with the first held note and does not chase transport position. Hold latches a chord until the next chord or Panic. The header FX switch bypasses the whole rack, preserving per-effect switches. Enabling an individual effect also wakes the rack.
 
-**Modulation** has four rows for amp envelope, filter envelope and both LFOs. Dragging a depth enables the corresponding direct routing and LFO. Try LFO 2 to Width on a pulse. **Matrix** offers six source, destination and amount groups. Env mix and LFO mix use the two blend knobs below. Enable the LFO itself for matrix modulation.
+**Modulation** has four rows for amp envelope, filter envelope and both LFOs. Dragging a depth enables the corresponding direct routing and LFO. Try LFO 2 to Width on a pulse. **Matrix** offers six source, destination and amount groups. Env mix uses the Matrix blend knob. LFO mix uses the performance strip blend and keeps the original matrix scaling for muted LFOs. Enable the LFO itself for matrix modulation.
 
 The independent slots draw on the [Diva guide's module workflow](https://u-he.com/downloads/manuals/plugins/diva/Diva-user-guide.pdf#page=31), the cutoff hierarchy in the [Sequential Take 5 guide](https://sequential.com/wp-content/uploads/2022/06/Take-5-Users-Guide-1.1.pdf#page=30) and the faders in the [Roland JUNO-X guide](https://static.roland.com/assets/media/pdf/JUNO-X_Startup_eng01_W.pdf#page=9). Ember uses its own DSP and interface.
 

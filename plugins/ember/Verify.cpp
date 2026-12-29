@@ -77,6 +77,106 @@ int main() {
             CHECK(std::abs(measured - 440 * std::exp2((note + depth - 69) / 12.f)) < .25f);
         }
     }
+    for (int priority = 0; priority < 3; ++priority) {
+        Engine e;
+        e.target = preset(9);
+        e.target[Mode] = 1;
+        e.target[NotePriority] = priority;
+        e.target[Glide] = .12f;
+        e.target[GlideMode] = 1;
+        e.prepare(48000);
+        e.update();
+        e.note(64, 1);
+        CHECK(e.voices[0].pitch == 64);
+        e.note(72, 1);
+        e.note(60, 1);
+        CHECK(e.voices[0].note == (priority == 2 ? 72 : 60));
+        e.note(60, 0);
+        CHECK(e.voices[0].note == (priority == 1 ? 64 : 72));
+        e.note(72, 0);
+        CHECK(e.voices[0].note == 64);
+        e.note(64, 0);
+        e.note(75, 1);
+        CHECK(e.voices[0].pitch == 75);
+    }
+    for (int source = 0; source < 3; ++source) {
+        Engine e;
+        e.target = preset(9);
+        e.target[OnL1] = e.target[OnL2] = 1;
+        e.target[Shape1] = e.target[Shape2] = 3;
+        e.target[Delay1] = e.target[Delay2] = 0;
+        e.target[PitchRoute] = source;
+        e.target[CrossL] = .5f;
+        e.target[MixPitch] = 12;
+        e.prepare(48000);
+        e.note(69, 1);
+        float out[2];
+        for (int i = 0; i < 100; ++i)
+            e.render(out);
+        auto &voice = e.voices[0];
+        voice.lfo[0] = .25f;
+        voice.lfo[1] = .75f;
+        float phase = voice.pa;
+        e.render(out);
+        CHECK(std::abs(wrap(voice.pa - phase) * 48000 - (source == 1   ? 880.f
+                                                         : source == 2 ? 220.f
+                                                                       : 440.f)) < .3f);
+    }
+    for (int retrig : {0, 1}) {
+        Engine e;
+        e.target = preset(9);
+        e.target[Mode] = 1;
+        e.target[MonoTrigger] = retrig;
+        e.target[Glide] = .1f;
+        e.target[GlideMode] = 1;
+        e.prepare(48000);
+        e.note(60, 1);
+        float pair[2];
+        for (int k = 0; k < 3000; ++k)
+            e.render(pair);
+        auto &v = e.voices[0];
+        CHECK(v.amp.stage != 1);
+        e.note(72, 1);
+        CHECK(v.note == 72 && v.pitch == 60 && (v.amp.stage == 1) == bool(retrig));
+        e.render(pair);
+        CHECK(v.pitch > 60 && v.pitch < 72);
+        e.note(72, 0);
+        CHECK(v.note == 60);
+    }
+    for (int dest = MixPitch; dest <= MixPan; ++dest) {
+        Engine dry, wet;
+        auto p = preset(9);
+        p[OnL1] = 1;
+        p[WaveA] = 1;
+        p[OnFilter] = 1;
+        p[Cut] = 800;
+        p[Delay1] = 0;
+        p[Shape1] = 3;
+        p[PitchRoute + dest - MixPitch] = 1;
+        dry.target = p;
+        p[dest] = .6f;
+        wet.target = p;
+        dry.prepare(48000);
+        wet.prepare(48000);
+        dry.note(60, 1);
+        wet.note(60, 1);
+        double delta = 0;
+        for (int k = 0; k < 5000; ++k) {
+            float d[2], w[2];
+            dry.render(d);
+            wet.render(w);
+            delta += std::abs(d[0] - w[0]) + std::abs(d[1] - w[1]);
+        }
+        CHECK(std::isfinite(delta) && delta > .01);
+    }
+    for (auto &tab : ed.tabs) {
+        CHECK(tab.isVisible() && tab.getRight() <= ed.getWidth());
+    }
+    ed.change(Mode, 0);
+    ed.controls[Mode].button.onClick();
+    CHECK(ed.value(Mode) == 1 && ed.controls[NotePriority].button.isEnabled());
+    ed.controls[Mode].button.onClick();
+    CHECK(ed.value(Mode) == 0 && !ed.controls[NotePriority].button.isEnabled());
     bool seen[Count]{};
     auto snap = [&](String file) {
         auto image = ed.createComponentSnapshot(ed.getLocalBounds());
@@ -86,10 +186,14 @@ int main() {
         PNGImageFormat().writeImageToStream(image, output);
     };
     for (int j : {0, 1, 2, 3, 4, 5, 6, 7}) {
-        if (ed.tabs[j].isVisible())
-            ed.tabs[j].onClick();
-        else
-            ed.advanced.setSelectedId(j, sendNotificationSync);
+        CHECK(ed.tabs[j].isVisible());
+        ed.tabs[j].onClick();
+        for (int id : {Mode, GlideMode, NotePriority, MonoTrigger}) {
+            CHECK(ed.controls[id].button.isVisible());
+        }
+        for (int id : {MixPitch, MixCut, MixLevel, MixWidth, MixPan, CrossL, Glide}) {
+            CHECK(ed.controls[id].knob.isVisible());
+        }
         CHECK(ed.page == j);
         if (j == 6) {
             CHECK(ed.controls[Touch].knob.isVisible());
@@ -291,6 +395,9 @@ int main() {
     ed.change(PressureCut, 2.f);
     ed.change(WheelVib, .5f);
     ed.change(WheelPitch, 7.f);
+    ed.change(MixCut, 2.f);
+    ed.change(CutRoute, 2);
+    ed.change(MonoTrigger, 1);
     auto saved = bank.snapshot();
     bank.save.onClick();
     ed.timerCallback();
@@ -299,7 +406,14 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 4);
+    CHECK(int(doc["version"]) == 5);
+    doc.getDynamicObject()->setProperty("version", 4);
+    for (int i = MixPitch; i < Count; ++i)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto v4 = folder.getChildFile("v4.json");
+    CHECK(v4.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry legacy4;
+    CHECK(bank.read(v4, legacy4) && legacy4.data[MixCut] == 0 && legacy4.data[MonoTrigger] == 0);
     doc.getDynamicObject()->setProperty("version", 3);
     for (int i = VelocityPitch; i < Count; ++i)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));
@@ -332,6 +446,7 @@ int main() {
     CHECK(std::abs(ed.value(PitchDepth) + 3.75f) < .001f && ed.value(PitchSource) == 1);
     CHECK(ed.value(PressureCut) == 2 && ed.value(WheelVib) == .5f);
     CHECK(std::abs(ed.value(WheelPitch) - 7.f) < .001f);
+    CHECK(std::abs(ed.value(MixCut) - 2.f) < .001f && ed.value(CutRoute) == 2 && ed.value(MonoTrigger) == 1);
     ed.change(Cut, 1337);
     bank.save.onClick();
     CHECK(bank.confirm == file);
@@ -388,6 +503,23 @@ int main() {
             fprintf(stderr, "Missing %s\n", specs[i].name);
         CHECK(seen[i]);
     }
+    ed.use(9);
+    ed.controls[MixCut].knob.onDragStart();
+    CHECK(ed.enabled(OnL1));
+    ed.controls[MixCut].knob.onDragEnd();
+    ed.change(CutRoute, 2);
+    ed.controls[MixCut].knob.onDragStart();
+    CHECK(ed.enabled(OnL2));
+    ed.controls[MixCut].knob.onDragEnd();
+    ed.change(MixCut, 1.5f);
+    ed.change(MixLevel, .22f);
+    ed.change(Mode, 1);
+    ed.change(Glide, .12f);
+    ed.change(GlideMode, 1);
+    ed.hideAt = 0;
+    ed.timerCallback();
+    snap("Play.png");
+    ed.use(0);
     ed.controls[Cut].knob.setValue(567, sendNotificationSync);
     CHECK(std::abs(ed.value(Cut) - 567) < .1);
     ed.init.onClick();

@@ -22,6 +22,12 @@ static String labelFor(int i) {
            specs[i].name;
 }
 static String formatted(int i, float v) {
+    if (i == CrossL)
+        return String(roundToInt((1 - v) * 100)) + " / " + String(roundToInt(v * 100));
+    if (i == MixCut)
+        return String(v, 2) + " oct";
+    if (i >= MixLevel && i <= MixPan)
+        return String(v * 100, 1) + "%";
     if (i >= VelocityPitch)
         return (v >= .005f ? String("+") : String()) + String(std::abs(v) < .005f ? 0.f : v, 2) + " st";
     if (i == PitchDepth)
@@ -99,13 +105,14 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= VelocityPitch ? 7
-                                 : i >= PressureCut ? 6
-                                 : i >= PitchDepth  ? 5
-                                 : i >= DigitalBank ? 4
-                                 : i == EnvTiming   ? 3
-                                 : i >= StackMode   ? 2
-                                                    : 1);
+        ParameterID id(idFor(i), i >= MixPitch        ? 8
+                                 : i >= VelocityPitch ? 7
+                                 : i >= PressureCut   ? 6
+                                 : i >= PitchDepth    ? 5
+                                 : i >= DigitalBank   ? 4
+                                 : i == EnvTiming     ? 3
+                                 : i >= StackMode     ? 2
+                                                      : 1);
         if (s.options)
             l.add(std::make_unique<AudioParameterChoice>(
                 id, labelFor(i), StringArray::fromTokens(s.options, "|", ""), int(preset(0)[i])));
@@ -119,7 +126,8 @@ static State::ParameterLayout layout() {
                     [](float a, float b, float x) { return std::log(x / a) / std::log(b / a); });
             if (i == Glide || i == Speed || i == Spin)
                 r.skew = .45f;
-            if (i >= VelocityPitch || i == PitchDepth || (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
+            if ((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth ||
+                (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
                 r.skew = .44f;
                 r.symmetricSkew = true;
             }
@@ -368,7 +376,7 @@ struct Skin : Hardware {
         bool on = b.getToggleState();
         if (b.getProperties().contains("selector")) {
             // Short-travel ivory function key in a recessed well. Its legend is printed on the chassis.
-            auto well = Rectangle<float>(6, 3, 38, 27);
+            auto well = Rectangle<float>(6, 5, 24, 23);
             g.setColour(Colour(0xff080809));
             g.fillRoundedRectangle(well, 2);
             auto key = well.reduced(2);
@@ -381,16 +389,16 @@ struct Skin : Hardware {
                 ColourGradient(Colour(hover ? 0xfffffcf2 : 0xffe1dacc), 0, 5, Colour(0xffbdb6a9), 0, 23, false));
             g.fillRoundedRectangle(key, 1);
             g.setColour(Colour(0xfffcf8ec));
-            g.drawHorizontalLine(6, 9, 41);
+            g.drawHorizontalLine(7, 9, 27);
             g.setColour(Colour(0xff423f39));
-            g.fillRoundedRectangle(17, 11, 16, 5, 1);
+            g.fillRoundedRectangle(12, 12, 12, 5, 1);
             g.setColour(on ? Colour(0xffff8a16) : Colour(0xff302621));
-            g.fillRect(18, 12, 14, 3);
+            g.fillRect(13, 13, 10, 3);
             if (on) {
                 g.setColour(Colour(0xffffe18c));
-                g.fillRect(19, 13, 12, 1);
+                g.fillRect(14, 14, 8, 1);
                 g.setColour(Colour(0x45ff861e));
-                g.fillRoundedRectangle(15, 9, 20, 9, 3);
+                g.fillRoundedRectangle(10, 10, 16, 9, 3);
             }
             return;
         }
@@ -436,9 +444,9 @@ struct Skin : Hardware {
             return;
         }
         if (key) {
-            area.removeFromLeft(52);
+            area.removeFromLeft(35);
             g.setColour(b.getToggleState() || hover ? copper : cream);
-            g.setFont(silk(13.1f, .06f));
+            g.setFont(silk(12.2f, .035f));
             g.drawFittedText(b.getButtonText(), area, Justification::centredLeft, 1);
             return;
         }
@@ -584,8 +592,8 @@ struct Editor : AudioProcessorEditor, private Timer {
     int spacePage = 0, shownHP = -1, fxChoice = -1;
     Image panel = ImageFileFormat::loadFrom(BinaryData::Panel_png, BinaryData::Panel_pngSize);
     static constexpr int expressionPage = 6;
-    static constexpr int primary[] = {0, expressionPage, 7, 2, 5, 10};
-    ComboBox advanced;
+    static constexpr int panelOrder[] = {0, 1, 8, 7, expressionPage, 2, 3, 4, 5, 9, 10};
+    static bool voiceKey(int i) { return i == Mode || i == NotePriority || i == MonoTrigger || i == GlideMode; }
     int meters[3]{};
     int hoverParam = -1;
     String expressionHelp(int i) const {
@@ -673,6 +681,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         int gate = -1;
     };
     Control controls[Count];
+    int stripClock[2]{};
     int page = 0, shownBank = -1, shownMix = -1, shownFilter = -1, styles[2]{-1, -1}, ltype[2]{-1, -1};
     Patch backup{};
     int oldIndex = 0;
@@ -818,8 +827,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                 browser.loadEntry(i);
             menu.setSelectedId(browser.currentIndex() + 1, dontSendNotification);
         };
-        const char *titles[] = {"SOUND",      "Voice details", "ARP & LFO",    "Modulation", "Matrix", "EFFECTS",
-                                "EXPRESSION", "ANALOG",        "Signal & HPF", "Space FX",   "PRESETS"};
+        const char *titles[] = {"SOUND",      "VOICE",  "ARP & LFO", "MODULATION", "MATRIX", "EFFECTS",
+                                "EXPRESSION", "ANALOG", "SIGNAL",    "SPACE",      "PRESETS"};
         for (int i = 0; i < 4; ++i) {
             addChildComponent(routes[i]);
             routes[i].getProperties().set("route", true);
@@ -833,16 +842,6 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         maps.onClick = [this] { tabs[expressionPage].onClick(); };
         lfoLink.onClick = [this] { tabs[2].onClick(); };
-        addAndMakeVisible(advanced);
-        advanced.setTextWhenNothingSelected("ADVANCED");
-        advanced.setJustificationType(Justification::centred);
-        for (int id : {1, 8, 3, 4, 9})
-            advanced.addItem(String("ADV  /  ") + titles[id], id);
-        advanced.onChange = [this] {
-            int id = advanced.getSelectedId();
-            if (id > 0)
-                tabs[id].onClick();
-        };
         for (int j = 0; j < 11; j++) {
             auto &t = tabs[j];
             t.getProperties().set("selector", true);
@@ -877,7 +876,15 @@ struct Editor : AudioProcessorEditor, private Timer {
             c.label.setJustificationType(Justification::centred);
             c.label.setColour(Label::textColourId, cream);
             c.label.setFont(silk(12.9f, .04f));
-            if ((i >= OnA && i <= OnMaster) || i == Bypass) {
+            if (voiceKey(i)) {
+                addChildComponent(c.button);
+                c.button.setTitle(labelFor(i));
+                c.button.getProperties().set("rocker", true);
+                c.button.onClick = [this, i] {
+                    change(i, (int(value(i)) + 1) % (int(specs[i].hi) + 1));
+                    timerCallback();
+                };
+            } else if ((i >= OnA && i <= OnMaster) || i == Bypass) {
                 addChildComponent(c.button);
                 c.button.onClick = [this, i] { flip(i); };
                 c.button.setTitle(labelFor(i));
@@ -913,7 +920,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                 c.knob.setColour(Slider::rotarySliderFillColourId,
                                  (i >= Direct && i < OnA) || i >= KeyMap ? sage : copper);
                 c.sa = std::make_unique<State::SliderAttachment>(s.state, idFor(i), c.knob);
-                c.knob.setMouseDragSensitivity(i >= VelocityPitch || i == PitchDepth ? 270 : 175);
+                c.knob.setMouseDragSensitivity((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth ? 270
+                                                                                                        : 175);
                 c.knob.setDoubleClickReturnValue(true, preset(9)[i]);
             }
             if (c.ca || c.sa) {
@@ -933,6 +941,21 @@ struct Editor : AudioProcessorEditor, private Timer {
                              i == Vib) &&
                             !enabled(OnL1))
                             change(OnL1, 1);
+                        if (i >= MixPitch && i <= MixPan) {
+                            int source = int(value(PitchRoute + i - MixPitch));
+                            if (!source && !enabled(OnL1) && !enabled(OnL2))
+                                change(OnL1, 1);
+                            if ((source == 1 || source == 2) && !enabled(OnL1 + source - 1))
+                                change(OnL1 + source - 1, 1);
+                        }
+                        if (i == CrossL) {
+                            if (!enabled(OnL1))
+                                change(OnL1, 1);
+                            if (!enabled(OnL2))
+                                change(OnL2, 1);
+                        }
+                        if ((i == L1 || i == L2) && !enabled(i == L1 ? OnL1 : OnL2))
+                            change(i == L1 ? OnL1 : OnL2, 1);
                         if (i == DigMod && !enabled(OnL2))
                             change(OnL2, 1);
                         if (i >= Direct && i < OnA) {
@@ -950,7 +973,14 @@ struct Editor : AudioProcessorEditor, private Timer {
                     if (!page || page == 1 || page >= 8 || i == EchoEngine || i == VerbEngine)
                         repaint();
                 };
-                if (c.ca)
+                if (i >= PitchRoute && i <= PanRoute) {
+                    c.choice.onChange = [this, i, reset] {
+                        // Parameter attachments also update choices during preset recall. Only auto-enable
+                        // the source during an explicit knob gesture, so loading never mutates a preset.
+                        reset();
+                        timerCallback();
+                    };
+                } else if (c.ca)
                     c.choice.onChange = reset;
                 else
                     c.knob.onValueChange = reset;
@@ -966,7 +996,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         bubble.setInterceptsMouseClicks(false, false);
         bubble.setAlwaysOnTop(true);
         addChildComponent(bubble);
-        setSize(1100, 714);
+        setSize(1100, 830);
         timerCallback();
         startTimerHz(12);
     }
@@ -1025,7 +1055,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (fxChoice != value(EchoEngine) + 2 * value(VerbEngine) || circuit != value(Cascade) ||
             shownHP != value(HPMode) || shownBank != bankIndex() || shownMix != mixerIndex() ||
             shownFilter != value(Model) || styles[0] != value(StyleA) || styles[1] != value(StyleF) ||
-            ltype[0] != value(Type1) || ltype[1] != value(Type2)) {
+            ltype[0] != value(Type1) || ltype[1] != value(Type2) || stripClock[0] != value(Clock1) ||
+            stripClock[1] != value(Clock2)) {
             resized();
             repaint();
         }
@@ -1034,8 +1065,23 @@ struct Editor : AudioProcessorEditor, private Timer {
         for (int i = 0; i < Count; i++) {
             auto &c = controls[i];
             if (c.button.isVisible()) {
+                if (voiceKey(i)) {
+                    auto options = StringArray::fromTokens(specs[i].options, "|", "");
+                    c.button.setButtonText(i == Mode && !value(Mode) && value(StackMode) ? String("Poly 6")
+                                                                                         : options[int(value(i))]);
+                    c.button.setToggleState(value(i) != 0, dontSendNotification);
+                    bool active = !(i == MonoTrigger || i == NotePriority) || value(Mode);
+                    c.button.setEnabled(active);
+                    c.button.setAlpha(active ? 1.f : .5f);
+                    c.label.setAlpha(active ? 1.f : .55f);
+                    continue;
+                }
                 bool on = enabled(i);
-                String prefix = i == OnArp ? "ARP  " : i == Bypass ? "FX  " : "";
+                String prefix = i == OnArp    ? "ARP  "
+                                : i == Bypass ? "FX  "
+                                : i == OnL1   ? "L1  "
+                                : i == OnL2   ? "L2  "
+                                              : "";
                 c.button.setButtonText(prefix + (on ? "ON" : "OFF"));
                 c.button.setToggleState(on, dontSendNotification);
             }
@@ -1047,7 +1093,16 @@ struct Editor : AudioProcessorEditor, private Timer {
                 active = false;
             if (i == DigMod && !enabled(OnL2))
                 active = false;
-            if (page == 9 && i != Gain && i != EchoEngine && i != VerbEngine) {
+            bool strip = (c.knob.isVisible() ? c.knob.getY() : c.choice.getY()) >= 626;
+
+            if (i >= MixPitch && i <= MixPan) {
+                int source = int(value(PitchRoute + i - MixPitch));
+                if (!source && !enabled(OnL1) && !enabled(OnL2))
+                    active = false;
+                if ((source == 1 || source == 2) && !enabled(OnL1 + source - 1))
+                    active = false;
+            }
+            if (page == 9 && !strip && i != Gain && i != EchoEngine && i != VerbEngine) {
                 int k = spacePage;
                 auto *ids = k ? MoonHallIIIds : TideEchoIIIds;
                 if (!value(EchoEngine + k) || value(Bypass) || !enabled(OnEcho + k))
@@ -1060,7 +1115,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 active = false;
             if (page == 5 && i == MoonPre && value(VerbEngine) && value(MoonHallIIIds[12]))
                 active = false;
-            if (page == 5 && i != Gain && value(Bypass))
+            if (page == 5 && !strip && i != Gain && value(Bypass))
                 active = false;
             if ((i == Tune || i == Fine || i == RatioB || i == Hard) && shownBank == 0 && value(CoreB) == 3)
                 active = false;
@@ -1108,6 +1163,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         b.setVisible(true);
     }
     int familyAt(int x, int y) const {
+        if (y >= 626)
+            return 4;
         if (!page) {
             if (y >= 417)
                 return styles[x >= 553];
@@ -1152,7 +1209,9 @@ struct Editor : AudioProcessorEditor, private Timer {
             c.label.setBounds(x, y, w, title);
             c.label.setVisible(true);
         }
-        if (specs[i].options) {
+        if (voiceKey(i))
+            power(i, x + 2, y + title, w - 4, 30);
+        else if (specs[i].options) {
             c.choice.setBounds(x + 3, y + title + (h - title - 30) / 2, w - 6, 30);
             c.choice.setVisible(true);
         } else {
@@ -1189,20 +1248,21 @@ struct Editor : AudioProcessorEditor, private Timer {
         stop.setBounds(850, 18, 62, 29);
         put(Gain, 998, 1, 76, 64, "-");
         int xKey = 22;
-        for (int id : primary) {
+        for (int id : panelOrder) {
+            int width = id == 3 || id == expressionPage ? 119
+                        : id == 2                       ? 106
+                        : id == 0 || id == 1 || id == 9 ? 84
+                                                        : 92;
             tabs[id].setVisible(true);
-            tabs[id].setBounds(xKey, 69, 142, 33);
+            tabs[id].setBounds(xKey, 69, width, 33);
             tabs[id].setToggleState(page == id, dontSendNotification);
-            xKey += 142;
+            xKey += width;
         }
-        advanced.setBounds(884, 69, 194, 33);
-        advanced.setSelectedId(advanced.indexOfItemId(page) >= 0 ? page : 0, dontSendNotification);
-        advanced.setColour(ComboBox::textColourId, advanced.getSelectedId() ? copper : cream);
         browser.setBounds(21, 113, 1058, 480);
         browser.setVisible(page == 10);
-        pitchWheel.setBounds(24, 627, 46, 76);
-        modWheel.setBounds(70, 627, 46, 76);
-        keyboard.setBounds(121, 627, 958, 76);
+        pitchWheel.setBounds(24, 743, 46, 76);
+        modWheel.setBounds(70, 743, 46, 76);
+        keyboard.setBounds(121, 743, 958, 76);
         fxChoice = int(value(EchoEngine) + 2 * value(VerbEngine));
         shownBank = bankIndex();
         shownMix = mixerIndex();
@@ -1368,7 +1428,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             box(21, 355, 1058, 114, "VOICE CHARACTER");
             row(28, 385, 1042, 79, {StyleA, StyleF, Follow, Drift, Variation, Spread, Pan});
             box(21, 476, 800, 117, "VOICE & TIMING");
-            row(27, 506, 787, 81, {Mode, Glide, Retrig, EnvTiming});
+            row(27, 506, 787, 81, {Retrig, EnvTiming, PairTune, PairPan});
             box(829, 476, 250, 117, "PITCH MOD");
             put(PitchDepth, 839, 505, 107, 83, "Depth");
             put(PitchSource, 950, 506, 118, 73, "Source");
@@ -1379,12 +1439,11 @@ struct Editor : AudioProcessorEditor, private Timer {
             for (int j = 0; j < 2; j++) {
                 int y = 276 + j * 162;
                 box(21, y, 1058, 155, "LFO " + String(j + 1), sage);
-                power(OnL1 + j, 95, y + 7);
-                put(Type1 + j, 173, y + 6, 151, 31, "-", OnL1 + j);
+
+                put(Type1 + j, 116, y + 6, 151, 31, "-", OnL1 + j);
                 int kind = ltype[j];
                 int extra = kind == 1 ? LSteps1 : kind == 2 ? LSlew1 : LWander1;
-                row(27, y + 40, 890, 106,
-                    {Shape1 + 2 * j, Clock1 + j, L1 + 2 * j, Delay1 + j, LReset1 + j, LPhase1 + j}, OnL1 + j);
+                row(27, y + 40, 890, 106, {Clock1 + j, Delay1 + j, LReset1 + j, LPhase1 + j}, OnL1 + j);
                 put(extra + j, 924, y + 40, 138, 106,
                     kind == 1   ? "Steps"
                     : kind == 2 ? "Lag time"
@@ -1397,9 +1456,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             for (int j = 0; j < 4; j++) {
                 int y = 148 + j * 112;
                 box(21, y, 1058, 107, from[j], sage);
-                if (j > 1)
-                    power(OnL1 + j - 2, 37, y + 53);
-                else if (!j)
+                if (!j)
                     power(OnDirect, 131, 113);
                 for (int k = 0; k < 8; k++)
                     put(Direct + j * 8 + k, 150 + k * 115, y + 8, 112, 98, "", OnDirect);
@@ -1413,8 +1470,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             }
             box(21, 494, 1058, 99, "MATRIX");
             power(OnMatrix, 36, 539);
-            put(CrossE, 350, 500, 140, 88);
-            put(CrossL, 585, 500, 140, 88);
+            put(CrossE, 472, 500, 156, 88);
         }
         maps.setVisible(page == 0);
         maps.setBounds(565, 548, 178, 40);
@@ -1572,12 +1628,35 @@ struct Editor : AudioProcessorEditor, private Timer {
                 }
             }
         }
+        // Keep the same attached controls in the performance strip on every page.
+        for (int j = 0; j < 2; j++) {
+            int y = 650 + j * 39;
+            power(OnL1 + j, 26, y, 74, 29);
+            put(Shape1 + 2 * j, 100, y, 97, 30, "-", OnL1 + j);
+            stripClock[j] = int(value(Clock1 + j));
+            if (!stripClock[j])
+                put(L1 + 2 * j, 197 + 65 * j, 638, 65, 91, j ? "Rate 2" : "Rate 1", OnL1 + j);
+            else if (page != 2)
+                put(Clock1 + j, 197 + 65 * j, 638, 65, 91, j ? "Sync 2" : "Sync 1", OnL1 + j);
+        }
+        put(CrossL, 326, 638, 78, 91, "LFO mix");
+        const char *names[] = {"Pitch", "Cutoff", "Amp", b == 4 ? "Shape" : "Width", "Pan"};
+        for (int i = 0; i < 5; i++) {
+            int x = 411 + 74 * i;
+            put(MixPitch + i, x, 630, 74, 78, names[i]);
+            put(PitchRoute + i, x, 708, 74, 30, "-");
+        }
+        put(Mode, 788, 630, 102, 51, "Voice");
+        put(NotePriority, 788, 684, 102, 51, "Priority");
+        put(MonoTrigger, 891, 630, 109, 51, "Mono env");
+        put(GlideMode, 891, 684, 109, 51, "Glide mode");
+        put(Glide, 1000, 638, 74, 91, "Glide");
     }
     void paint(Graphics &g) override {
         g.fillAll(Colour(0xff101011));
         g.drawImage(panel, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
         g.setColour(Colour(0x56121110));
-        g.fillRect(20, 0, 1060, 714);
+        g.fillRect(20, 0, 1060, getHeight());
         g.setColour(Colour(0x53100e0d));
         g.fillRect(20, 62, 1060, 46);
         for (int y : {62, 107}) {
@@ -1591,11 +1670,12 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.fillRoundedRectangle(201, 15, 267, 36, 3);
         g.setColour(Colour(0xff0c0c0c));
         g.fillRoundedRectangle(201, 14, 267, 36, 3);
-        for (int x : {155, 297, 439, 581, 723, 865}) {
+        for (int id : {expressionPage, 2, 5, 10}) {
+            int x = tabs[id].getX();
             g.setColour(Colour(0x99090909));
-            g.drawVerticalLine(x, 74, 97);
-            g.setColour(Colour(0x2affffff));
-            g.drawVerticalLine(x + 1, 74, 97);
+            g.drawVerticalLine(x, 71, 100);
+            g.setColour(Colour(0x30ffffff));
+            g.drawVerticalLine(x + 1, 71, 100);
         }
         auto text = [&](String str, int x, int y, int w, int h, float size, Colour color, bool center = true) {
             g.setColour(color);
@@ -1618,6 +1698,23 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.drawFittedText("EMBER", 88, 9, 106, 30, Justification::centred, 1);
         g.setFont(silk(9.8f, .23f));
         g.drawFittedText("COPPER SOUND", 88, 37, 106, 14, Justification::centred, 1);
+        g.setColour(Colour(0x46000000));
+        g.fillRect(21, 626, 1058, 114);
+        g.setColour(Colour(0xff080808));
+        g.drawHorizontalLine(625, 21, 1079);
+        g.setColour(Colour(0x77aba39b));
+        g.drawHorizontalLine(626, 21, 1079);
+        g.drawVerticalLine(407, 633, 733);
+        g.drawVerticalLine(785, 633, 733);
+        g.setColour(copper);
+        g.fillRect(329, 627, 72, 2);
+        text("LFO  /  WAVEFORM", 28, 627, 165, 21, 12, cream);
+        if (page == 2)
+            for (int j = 0; j < 2; j++)
+                if (stripClock[j]) {
+                    text(j ? "SYNC 2" : "SYNC 1", 197 + j * 65, 638, 65, 20, 12, cream);
+                    text(controls[Clock1 + j].choice.getText(), 197 + j * 65, 663, 65, 30, 14, copper);
+                }
         text("OUTPUT", 920, 14, 75, 35, 12, cream);
         for (auto &card : plates) {
             // Printed section rules on a continuous faceplate.
@@ -1800,17 +1897,17 @@ struct Editor : AudioProcessorEditor, private Timer {
             text("ENGINE", 575, 126, 107, 32, 14, cream);
         }
         if (page == 3)
-            text("ALL ROUTES", 32, 115, 98, 24, 14, cream, false);
+            text("DIRECT", 32, 115, 98, 24, 14, cream, false);
         if (page == 2)
             text(enabled(OnArp) ? "ARP ON" : "Use ARP above to start", 196, 121, 220, 23, 14, cream, false);
         const char *hints[] = {
             "Pitch mod uses LFO 1 or the filter envelope. Drag the J noise fader for fine level control.",
             "Calibrated ADSR reaches the displayed times and levels before modulation. Legacy recalls the "
             "original curves.",
-            "Swap each LFO above. Global uses the Voice reset setting. Assign destinations on Modulation or "
-            "Matrix.",
+            "Set rate and mix below. Turn Pitch, Cutoff, Amp, Width or Pan to hear the LFOs. Choose Hz for free "
+            "rate.",
             "Each row sends one source to eight destinations. Center a dial to remove that connection.",
-            "Choose a source and target, then turn Amount. Select Env mix or LFO mix to use the blend controls.",
+            "Choose a source and target, then turn Amount. LFO mix uses the blend knob above the keyboard.",
             "FX at the top bypasses the whole rack. Choose Seconds in Delay Sync to set time manually.",
             "Positive sustain raises the held level. Positive attack, decay and release lengthen those stages. "
             "Double-click a mapping to reset.",
