@@ -69,7 +69,7 @@ s.bass();s.swing=20;events.length=0;s.list(360,120,1);advance(24);assert.equal(e
 const raw=require('fs').readFileSync('Prism Steps 4.amxd');
 assert.equal(raw.readUInt32LE(28),raw.length-32);
 const patch=JSON.parse(raw.subarray(32,-1)).patcher,boxes=patch.boxes.map(x=>x.box);
-assert.equal(boxes[0].filename,'prism_four.js');assert.equal(boxes[0].numoutlets,3);
+assert.equal(boxes[0].filename,'prism_four.js');assert.equal(boxes[0].numoutlets,5);
 for(const {patchline:l} of patch.lines){
  assert(boxes.find(b=>b.id===l.source[0]).numoutlets>l.source[1]);
  assert(boxes.find(b=>b.id===l.destination[0]).numinlets>l.destination[1]);

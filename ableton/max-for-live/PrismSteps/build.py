@@ -28,5 +28,7 @@ add(15,'sel 0',475,435,1,2)
 add(16,'stop',475,470,2)['maxclass']='message'
 for a,c,o,i in [(13,14,0,0),(14,15,0,0),(15,16,0,0),(16,8,0,0),(2,3,0,0),(3,4,1,0),(4,6,7,1),(4,5,4,1),(4,5,6,2),(3,6,0,0),(6,5,0,0),(5,1,0,0),(1,7,0,0),(7,8,2,2),(7,8,1,1),(7,8,0,0),(8,12,1,1),(8,12,0,0),(12,9,0,0),(9,10,0,0),(11,10,0,0)]:
  p['lines'].append(dict(patchline=dict(source=['obj-'+str(a),o],destination=['obj-'+str(c),i])))
+from preset_wiring import connect
+connect(p,add,False)
 raw=json.dumps(d,indent=2).encode()+b'\n\0'
 P('Prism Steps.amxd').write_bytes(t[:28]+struct.pack('<I',len(raw))+raw)

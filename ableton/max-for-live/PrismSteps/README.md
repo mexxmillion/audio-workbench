@@ -1,5 +1,15 @@
 # Prism Steps • Live 12 Suite
 
+## Preset browser
+
+Load a fresh device before a Drum Rack and start Live. Click **Presets** between the step count and Clear. Click any tile to hear it and keep browsing. **Done** returns to the grid. **Undo** recovers the last pattern. The mini strips show first-bar kick locations and BPM is a suggestion. The pattern follows Live’s tempo. Most patterns run for 32 steps. Use the step-page arrows to see the second bar.
+
+**Save As...** writes your current pattern to a named text file. Pick a memorable name such as Friday garage.txt. Use **Load...** to reopen it in another Set. Each file holds one pattern, including note assignments, mutes, solo, loop lengths, velocity, probability, gate and ties. Instrument sounds and project tempo stay in Live. Save your edits before trying several tiles, since Undo only goes back one change.
+
+Prism Steps 4 adds swing, step delays, locks, slides, key, scale and a Bass tab. For bass, use a separate instance before a bass instrument. Presets replace the full sequence. The two devices share the original drum format for reading. Files saved from version 4 require version 4. The supplied Patterns folders contain text files for each device.
+
+The original device uses straight timing. For swung UK Garage or Deep House use Prism Steps 4. The drum grooves use MIDI 36 kick, 37 rim, 38 snare, 39 clap, 42 closed hat, 45 tom, 46 open hat and 49 crash. Remap rows if your kit differs.
+
 Search for Prism Steps in Live and load it before a Drum Rack or synth. Press Space to play. Incoming MIDI passes through. If an older instance has no right panel, save your Set and reopen it to reload the device. Keep the AMXD and JS files together.
 
 ## Notes and rows
@@ -7,7 +17,7 @@ Search for Prism Steps in Live and load it before a Drum Rack or synth. Press Sp
 Click a note name to select its row. In Steps, drag the name vertically to change pitch. Click a cell to switch a hit on or off, or drag across to paint or erase.
 
 - **+ Row** inserts a blank lane after the selection. **Copy** duplicates the rhythm on the next available pitch. **Remove** deletes just that lane. Use the arrows by Rows to move between banks of eight. The device supports 1–16 rows on one MIDI track.
-- **M** mutes one row. **Solo** isolates it. **Clear row** silences its steps across all pages. The top Clear applies to every row. Beat restores the eight-row demo. Undo swaps the last edit with its previous state.
+- **M** mutes one row. **Solo** isolates it. **Clear row** silences its steps across all pages. The top Clear applies to every row. Presets → Starter Beat restores the eight-row demo. Undo swaps the last edit with its previous state.
 
 ## Three kinds of length
 
