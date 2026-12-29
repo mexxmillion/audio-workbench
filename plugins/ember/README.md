@@ -1,6 +1,18 @@
-# Ember 1.19.0
+# Ember 1.19.1
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
+
+## Edit history
+
+Use **Undo** and **Redo** above the tabs. The sequencer Undo button uses the same history. A knob drag, painted stroke, pattern import, sound recall, Init and MIDI assignment each count as one edit. The editor retains up to 128 edits. A fresh edit clears the redo branch. Closing the editor or restoring a project clears the history. MIDI performance and external automation do not add steps. Saved files stay on disk.
+
+## MIDI mapping
+
+1. Press **MIDI Map** above Panic. Highlighted controls are available across pages. Select one, then move an absolute MIDI CC on the controller. The display confirms the channel and CC number. Move it again to play the mapped control.
+2. Map another control or press **Done**. A badge like 2:21 means channel 2, CC 21. Right-click or Option-click a target in mapping mode to unassign it. Reusing a channel and CC moves that assignment to the new destination.
+3. Mappings follow the instrument instance across preset changes. Save the DAW project to recall them. Sound and pattern exports leave hardware mappings alone.
+
+The input uses 7-bit absolute values. The bank selectors, mod wheel, sustain, parameter selection and data increment controls (CC 0, 1, 32, 64, 96–101), channel mode CCs (120–127), and MPE member CC74 are reserved. The selected lower sequencer lane exposes its individual steps for mapping. Assignments to switched-off modules still require the module to be enabled.
 
 ## Live step sequencer
 
@@ -10,7 +22,7 @@ On **ARP / SEQ**, press **Steps On** and play a note or chord. This enables the 
 - Pick a root and scale manually. Chromatic uses semitones. Other scales snap each arp note to the closest scale tone, rounding ties down. Zero plays that tone. +3 moves up three scale steps. C major from C gives F at +3 and A at +5. Scroll the pitch view or press the ±5 keys to reach offsets up to ±24. Zero resets the view.
 - Paint pitches across columns. Click an existing note for a rest, Shift-drag for ties, or click a step number to cycle play, rest and tie. A tie sustains the preceding note. A missed chance breaks the tie.
 - Select one lower lane to draw. Shift-drag or scroll for fine edits. Right-drag resets values. Velocity scales incoming velocity. Length multiplies the division by ¼ to 4. Gate scales the shared gate. Chance runs once per step. Repeat fits 1–5 attacks inside the step.
-- **Mod A** and **Mod B** add bipolar movement to the selected destinations. They advance once per step, including rests. Use the keys under Target to give each lane its own 1–32 step loop. Click its number to relink. Try a 12-step pitch grid with a 7-step cutoff lane and a 5-step pan lane. The arrows rotate the pattern. Dice Row changes the selected lower lane. Clear resets active cells. Undo swaps with the last grid edit.
+- **Mod A** and **Mod B** add bipolar movement to the selected destinations. They advance once per step, including rests. Use the keys under Target to give each lane its own 1–32 step loop. Click its number to relink. Try a 12-step pitch grid with a 7-step cutoff lane and a 5-step pan lane. The arrows rotate the pattern. Dice Row changes the selected lower lane. Clear resets active cells. Undo follows the shared edit history.
 - **Import / Export** here shares an `.emberseq` pattern with its key, timing, arp controls and modulation. **Presets → Export** writes a full `.ember` sound including the pattern and MPE setting. Import loads it. Save preset keeps a local copy. Older sounds open with sequencing and MPE off.
 
 ## MPE input
@@ -197,7 +209,7 @@ Try Copper Keys with velocity to cutoff at +25% and key position to amp release 
 
 ## Quick start
 
-Click **INIT** to start with one saw, an open filter, no active modulation and a bypassed effects rack. **Undo Init** recalls the patch you had immediately before initializing, including your edits, while this editor remains open and before choosing another preset. Click a dark OFF switch to enable its section. Amber means on. Dimmed controls retain their settings. Drag dials vertically and double-click for the Init setting.
+Click **INIT** to start with one saw, an open filter, no active modulation and a bypassed effects rack. Press **Undo** to return to your previous sound, including unsaved edits. Click a dark OFF switch to enable its section. Amber means on. Dimmed controls retain their settings. Drag dials vertically and double-click for the Init setting.
 
 ### Original analog modules
 

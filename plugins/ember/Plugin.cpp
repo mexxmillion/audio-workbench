@@ -149,18 +149,23 @@ struct DivisionDial : private Slider::Listener {
     DivisionDial(int param, Slider &slider, RangedAudioParameter &parameter)
         : id(param), dial(slider),
           binding(parameter, [this](float v) { dial.setValue(position(roundToInt(v)), dontSendNotification); }) {
-        const bool duration = id == DSync || id == EchoSync || id == PreSync;
-        auto beats = id == Rate ? arpBeats : duration ? timeBeats : cycleBeats;
-        for (int k = id == Rate ? 0 : 1; k <= int(specs[id].hi); ++k)
-            order.push_back(k);
-        std::sort(order.begin(), order.end(),
-                  [&](int a, int b) { return duration ? beats[a] < beats[b] : beats[a] > beats[b]; });
+        order = makeOrder(id);
         dial.setRange(0, int(order.size()) - 1, 1);
         dial.textFromValueFunction = [this](double v) { return formatted(id, choice(v)); };
         dial.setMouseDragSensitivity(230);
         dial.addListener(this);
         binding.sendInitialUpdate();
         dial.updateText();
+    }
+    static std::vector<int> makeOrder(int id) {
+        std::vector<int> order;
+        const bool duration = id == DSync || id == EchoSync || id == PreSync;
+        auto beats = id == Rate ? arpBeats : duration ? timeBeats : cycleBeats;
+        for (int k = id == Rate ? 0 : 1; k <= int(specs[id].hi); ++k)
+            order.push_back(k);
+        std::sort(order.begin(), order.end(),
+                  [&](int a, int b) { return duration ? beats[a] < beats[b] : beats[a] > beats[b]; });
+        return order;
     }
     ~DivisionDial() override { dial.removeListener(this); }
     int position(int code) const {
@@ -237,11 +242,14 @@ static State::ParameterLayout layout() {
 }
 static Font digits(float height);
 #include "HiFi.h"
+#include "MidiLearn.h"
 struct Instrument : AudioProcessor {
     OutputPeaks outputPeaks;
     LfoHistory lfoHistory;
     State state{*this, nullptr, "Ember", layout()};
     Engine engine;
+    MidiLearn mapping;
+    std::atomic<unsigned> restoredState{0};
     MidiKeyboardState keys;
     std::atomic<int> laneStep[2]{{-1}, {-1}};
     std::atomic<int> playStep{-1};
@@ -270,9 +278,11 @@ struct Instrument : AudioProcessor {
     Instrument() : AudioProcessor(BusesProperties().withOutput("Stereo", AudioChannelSet::stereo(), true)) {
         for (int i = 0; i < Count; i++)
             values[i] = state.getRawParameterValue(idFor(i));
+        mapping.init(state);
     }
     void load(int n) { applyPatch(n, preset(n)); }
     void applyPatch(int n, const Patch &data, String name = {}, String category = {}) {
+        mapping.clearPending();
         for (int i = 0; i < Count; i++) {
             auto *param = state.getParameter(idFor(i));
             param->beginChangeGesture();
@@ -296,8 +306,11 @@ struct Instrument : AudioProcessor {
         return b.getMainOutputChannelSet() == AudioChannelSet::stereo();
     }
     void capture() {
-        for (int i = 0; i < Count; i++)
-            engine.target[i] = values[i]->load();
+        for (int i = 0; i < Count; i++) {
+            auto &slot = mapping.slots[i];
+            int pending = slot.pending.load();
+            engine.target[i] = pending < 0 ? values[i]->load() : MidiLearn::raw(slot, pending);
+        }
     }
     void prepareToPlay(double sr, int) override {
         capture();
@@ -347,6 +360,8 @@ struct Instrument : AudioProcessor {
                 ++it;
                 int channel = m.getChannel();
                 auto *member = engine.isMember(channel) ? &engine.members[channel] : nullptr;
+                if (m.isController())
+                    mapping.controller(channel, m.getControllerNumber(), m.getControllerValue(), engine);
                 if (m.isNoteOn())
                     lastVelocity = m.getVelocity();
                 if (m.isNoteOnOrOff())
@@ -393,6 +408,7 @@ struct Instrument : AudioProcessor {
     }
     void getStateInformation(MemoryBlock &b) override {
         auto tree = state.copyState();
+        tree.setProperty("midiLearn", mapping.save(), nullptr);
         {
             ScopedLock guard(metadata);
             tree.setProperty("preset", patch.load(), nullptr);
@@ -466,7 +482,9 @@ struct Instrument : AudioProcessor {
                     tree.getChildWithProperty("id", idFor(PitchCRoute)).setProperty("value", 5.f, nullptr);
                     tree.getChildWithProperty("id", idFor(AuxRelease)).setProperty("value", 0.f, nullptr);
                 }
+                mapping.restore(tree.getProperty("midiLearn").toString());
                 state.replaceState(tree);
+                ++restoredState;
                 identify(restored, tree.getProperty("soundName", "User sound").toString(),
                          tree.getProperty("soundCategory", "Other").toString());
                 resetNotes = true;
@@ -663,8 +681,14 @@ struct PerformanceWheel : Component {
     }
 };
 #include "Sequencer.h"
+#include "LearnPanel.h"
+#include "EditHistory.h"
 struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
+    EditHistory history{synth};
+    LearnPanel learn{synth.mapping};
+    Label midiStatus;
+    TextButton redo{"Redo"}, mapKey{"MIDI Map"};
     StepPanel grid{synth};
     StereoDisplay stereo{synth.outputPeaks};
     ScopeFeed scopeFeed{synth.lfoHistory, synth.values};
@@ -727,7 +751,7 @@ struct Editor : AudioProcessorEditor, private Timer {
     ComboBox menu, spaceSelect, program;
     PresetBrowser browser;
     unsigned shownGeneration = 0;
-    std::pair<String, String> oldIdentity;
+
     void updateIdentity() {
         shownGeneration = synth.generation.load();
         pitchSlot = value(PitchEnv) ? 2 : value(PitchDepth) ? 1 : 0;
@@ -863,7 +887,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (!enabled(Bypass))
             change(Bypass, 0);
     }
-    TextButton tabs[12], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
+    TextButton tabs[12], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo"};
     struct Control {
         Label label;
         Slider knob;
@@ -879,8 +903,7 @@ struct Editor : AudioProcessorEditor, private Timer {
     Control controls[SeqEnable];
     TextButton chaosStrip[2];
     int page = 0, shownBank = -1, shownMix = -1, shownFilter = -1, styles[2]{-1, -1}, ltype[2]{-1, -1};
-    Patch backup{};
-    int oldIndex = 0;
+
     struct Readout : Component {
         String name, amount;
         void paint(Graphics &g) override {
@@ -949,22 +972,122 @@ struct Editor : AudioProcessorEditor, private Timer {
         timerCallback();
         repaint();
     }
-    void use(int n) {
-        if (n == 9) {
-            if (!undo.isEnabled()) {
-                for (int i = 0; i < Count; i++)
-                    backup[i] = value(i);
-                oldIndex = synth.patch;
-                oldIdentity = synth.identity();
-                undo.setEnabled(true);
-            }
-            page = 0;
-        } else
-            undo.setEnabled(false);
-        synth.load(n);
+    void checkpoint() {
+        history.commit();
+        undo.setEnabled(!history.done.empty());
+        redo.setEnabled(!history.undone.empty());
+        grid.actions[4].setEnabled(undo.isEnabled());
+    }
+    void recall(bool forward) {
+        history.move(forward);
+        checkpoint();
         resized();
         timerCallback();
         repaint();
+    }
+    void mouseDown(const MouseEvent &event) override {
+        // The grid has already drawn its first cell by the time the parent listener runs.
+        if (moving < 0 && event.originalComponent != &grid)
+            checkpoint();
+    }
+    void mouseUp(const MouseEvent &) override {
+        if (moving < 0)
+            checkpoint();
+    }
+    bool keyPressed(const KeyPress &k) override {
+        if (learn.isVisible() && k == KeyPress::escapeKey) {
+            setLearn(false);
+            return true;
+        }
+        if (k.getModifiers().isCommandDown() && k.getKeyCode() == 'Z') {
+            recall(k.getModifiers().isShiftDown());
+            return true;
+        }
+        return false;
+    }
+    void use(int n) {
+        history.beginSound();
+        if (n == 9)
+            page = 0;
+        synth.load(n);
+        checkpoint();
+        resized();
+        timerCallback();
+        repaint();
+    }
+    void learnTargets() {
+        if (!learn.isVisible())
+            return;
+        learn.targets.clear();
+        for (int i = 0; i < SeqEnable; i++) {
+            auto &c = controls[i];
+            learn.add(c.knob, i);
+            if (i != Bank && i != Mixer)
+                learn.add(c.choice, i);
+            learn.add(c.button, i);
+            for (auto *b : c.otherKeys)
+                learn.add(*b, i);
+        }
+        for (auto &b : dirtKeys)
+            learn.add(b, DirtModel);
+        if (grid.isVisible()) {
+            learn.add(grid.mode, SeqEnable);
+            for (int i = 0; i < 4; i++)
+                learn.add(grid.picks[i], grid.ids[i]);
+            auto bounds = grid.getBounds();
+            learn.targets.push_back(
+                {Rectangle<int>(171, 6, 66, 31).translated(bounds.getX(), bounds.getY()), SeqLength});
+            int n = grid.length(grid.focusRow);
+            for (int c = 0; c < n; c++) {
+                int x = grid.edge(c, n);
+                learn.targets.push_back({Rectangle<int>(x, grid.laneTop, grid.edge(c + 1, n) - x, 90)
+                                             .translated(bounds.getX(), bounds.getY()),
+                                         cellId(c, grid.focusRow)});
+            }
+        }
+        learn.repaint();
+    }
+    void showLearn(String line) {
+        midiStatus.setText(line, dontSendNotification);
+        learn.repaint();
+    }
+    void setLearn(bool on) {
+        synth.mapping.cancel();
+        mapKey.setToggleState(on, dontSendNotification);
+        mapKey.setButtonText(on ? "Done" : "MIDI Map");
+        stereo.setVisible(!on);
+        midiStatus.setVisible(on);
+        learn.setVisible(on);
+        if (on) {
+            learn.toFront(false);
+            learnTargets();
+            showLearn("Select a control, then move a MIDI CC\nRight-click a control to unmap");
+        }
+    }
+    void selectLearn(int id, bool remove) {
+        auto &m = synth.mapping;
+        m.cancel();
+        if (remove) {
+            history.bind(id, 0);
+            checkpoint();
+            showLearn(labelFor(id) + "  /  Unmapped");
+            return;
+        }
+        m.arm(id);
+        int key = m.slots[id].key.load();
+        showLearn(labelFor(id) + "\n" + (key ? MidiLearn::caption(key) + "   /   " : "") + "Move a CC");
+    }
+    void pollLearn() {
+        auto &m = synth.mapping;
+        if (int event = m.received.exchange(0)) {
+            int i = event / 4096 - 1, key = event % 4096;
+            if (i != m.armed.load() || i < 0)
+                return;
+            m.cancel();
+            history.bind(i, key);
+            checkpoint();
+            showLearn(labelFor(i) + "  /  " + MidiLearn::caption(key) + "\nSelect another control or press Done");
+        }
     }
     int bankIndex() const { return value(DigitalBank) ? 4 : int(value(Bank)); }
     int mixerIndex() const { return value(BusModel) ? 3 + int(value(BusModel)) : int(value(Mixer)); }
@@ -993,6 +1116,19 @@ struct Editor : AudioProcessorEditor, private Timer {
         : AudioProcessorEditor(s), synth(s), keyboard(s.keys, MidiKeyboardComponent::horizontalKeyboard),
           browser(s, folder) {
         setLookAndFeel(&skin);
+        addChildComponent(learn);
+        addChildComponent(midiStatus);
+        midiStatus.setFont(silk(12));
+        midiStatus.setColour(Label::textColourId, phosphor);
+        midiStatus.setJustificationType(Justification::centred);
+        learn.select = [this](int id, bool remove) { selectLearn(id, remove); };
+        mapKey.getProperties().set("rocker", true);
+        mapKey.onClick = [this] { setLearn(!learn.isVisible()); };
+        addAndMakeVisible(mapKey);
+        addAndMakeVisible(redo);
+        redo.getProperties().set("deck", true);
+        grid.boundary = [this] { checkpoint(); };
+        grid.undo = [this] { recall(false); };
         addChildComponent(grid);
         grid.setBounds(21, 212, 1058, 381);
         grid.set = [this](int id, float v) { change(id, v); };
@@ -1031,9 +1167,10 @@ struct Editor : AudioProcessorEditor, private Timer {
                 updateIdentity();
         };
         browser.recalled = [this](const SoundEntry &item) {
-            undo.setEnabled(false);
+            history.beginSound();
             synth.applyPatch(item.factory, item.data, item.factory < 0 ? item.name : String(),
                              item.factory < 0 ? item.category : String());
+            checkpoint();
             timerCallback();
             repaint();
         };
@@ -1125,13 +1262,9 @@ struct Editor : AudioProcessorEditor, private Timer {
         prev.onClick = [this] { stepPreset(-1); };
         next.onClick = [this] { stepPreset(1); };
         init.onClick = [this] { use(9); };
-        undo.setEnabled(false);
-        undo.onClick = [this] {
-            synth.applyPatch(oldIndex, backup, oldIdentity.first, oldIdentity.second);
-            undo.setEnabled(false);
-            timerCallback();
-            repaint();
-        };
+        undo.onClick = [this] { recall(false); };
+        redo.onClick = [this] { recall(true); };
+        checkpoint();
         for (int i = 0; i < SeqEnable; i++) {
             auto &c = controls[i];
             auto spec = specs[i];
@@ -1305,16 +1438,25 @@ struct Editor : AudioProcessorEditor, private Timer {
         bubble.setInterceptsMouseClicks(false, false);
         bubble.setAlwaysOnTop(true);
         addChildComponent(bubble);
+        addMouseListener(this, true);
         setSize(1100, 830);
         timerCallback();
         startTimerHz(12);
     }
     ~Editor() override {
+        removeMouseListener(this);
+        synth.mapping.cancel();
         pitchWheel.release();
         stopTimer();
         setLookAndFeel(nullptr);
     }
     void timerCallback() override {
+        if (learn.isVisible()) {
+            pollLearn();
+            learnTargets();
+        }
+        if (!history.current.sound && !ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown() && moving < 0)
+            checkpoint();
         if (synth.pendingBend.load() == Instrument::idleWheel)
             pitchWheel.follow(synth.lastBend.load());
         if (synth.pendingMod.load() == Instrument::idleWheel)
@@ -1580,11 +1722,15 @@ struct Editor : AudioProcessorEditor, private Timer {
         next.setBounds(381, 22, 23, 29);
         lfoDisplay.setBounds(169, 651, 74, 68);
         stereo.setBounds(414, 15, 271, 42);
-        init.setBounds(700, 26, 46, 29);
-        undo.setBounds(747, 26, 68, 29);
+        midiStatus.setBounds(stereo.getBounds());
+        learn.setBounds(getLocalBounds());
+        init.setBounds(700, 10, 115, 22);
+        undo.setBounds(700, 34, 57, 24);
+        redo.setBounds(758, 34, 57, 24);
+        mapKey.setBounds(946, 10, 52, 23);
         power(OnArp, 823, 26, 59, 29);
         power(Bypass, 883, 26, 55, 29);
-        stop.setBounds(946, 26, 52, 29);
+        stop.setBounds(946, 35, 52, 23);
         put(Gain, 1002, 0, 75, 74, "-");
         int xKey = 22;
         for (int id : panelOrder) {
@@ -2144,9 +2290,9 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.drawFittedText(programCaption, 205, 14, 167, 15, Justification::centred, 1);
         g.setFont(silk(10.2f, .12f));
         g.setColour(cream);
-        g.drawText("MEMORY", 700, 8, 115, 17, Justification::centred);
+
         g.drawText("FUNCTION", 823, 8, 115, 17, Justification::centred);
-        g.drawText("MIDI", 946, 8, 52, 17, Justification::centred);
+
         for (int id : {expressionPage, 2, 5, 10}) {
             int x = tabs[id].getX();
             g.setColour(Colour(0x99090909));

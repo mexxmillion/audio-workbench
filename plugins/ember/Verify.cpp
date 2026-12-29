@@ -611,7 +611,30 @@ int main() {
     CHECK(grid.writePattern(pattern));
     auto savedPattern = grid.snapshot();
     grid.operate(3);
-    CHECK(grid.snapshot() != savedPattern);
+    auto cleared = grid.snapshot();
+    CHECK(cleared != savedPattern);
+    grid.more.onClick();
+    CHECK(grid.get(SeqLength) == 13);
+    grid.actions[4].onClick();
+    CHECK(grid.snapshot() == cleared);
+    ed.undo.onClick();
+    CHECK(grid.snapshot() == savedPattern);
+    ed.redo.onClick();
+    CHECK(grid.snapshot() == cleared);
+    auto point = Point<float>(grid.left + 3, grid.top + 1);
+    auto eventAt = [&](Point<float> pos) {
+        return MouseEvent(Desktop::getInstance().getMainMouseSource(), pos, ModifierKeys::leftButtonModifier, 1, 0,
+                          0, 0, 0, &grid, &grid, Time::getCurrentTime(), point, Time::getCurrentTime(), 1,
+                          pos != point);
+    };
+    auto first = eventAt(point), last = eventAt(point.translated(80, 15));
+    grid.mouseDown(first);
+    ed.mouseDown(first.getEventRelativeTo(&ed));
+    grid.mouseDrag(last);
+    ed.mouseUp(last.getEventRelativeTo(&ed));
+    CHECK(grid.get(cellId(0, Shift)) == 7 && grid.get(cellId(1, Shift)) == 6 && !ed.redo.isEnabled());
+    ed.undo.onClick();
+    CHECK(grid.snapshot() == cleared);
     CHECK(grid.readPattern(pattern) && grid.snapshot() == savedPattern);
     CHECK(pattern.replaceWithText("{}") && !grid.readPattern(pattern) && grid.snapshot() == savedPattern);
     grid.apply(orig);
@@ -925,6 +948,10 @@ int main() {
     ed.init.onClick();
     snap("Init.png");
     CHECK(ed.value(OnA) && !ed.value(OnB) && !ed.value(OnC) && ed.value(Bypass) && !ed.value(OnArp));
+    ed.undo.onClick();
+    CHECK(std::abs(ed.value(Cut) - 567) < .1);
+    ed.redo.onClick();
+    CHECK(ed.value(Bypass) && !ed.value(OnArp));
     for (int i = OnA; i <= OnMaster; i++) {
         auto &btn = ed.controls[i].button;
         bool before = ed.enabled(i);
@@ -934,7 +961,9 @@ int main() {
         CHECK(before == ed.enabled(i));
     }
     ed.undo.onClick();
-    CHECK(std::abs(ed.value(Cut) - 567) < .1);
+    CHECK(ed.enabled(OnMaster) != bool(preset(9)[OnMaster]));
+    ed.redo.onClick();
+    CHECK(ed.enabled(OnMaster) == bool(preset(9)[OnMaster]));
     MemoryBlock b;
     synth.load(3);
     synth.getStateInformation(b);
@@ -999,5 +1028,73 @@ int main() {
         synth.processBlock(buf, m);
         CHECK(!voices[0].on && voices[1].on);
     }
+    ed.use(0);
+    ed.tabs[0].onClick();
+    auto &m = synth.mapping;
+    ed.mapKey.onClick();
+    CHECK(ed.learn.isVisible() && ed.learn.targetAt(ed.controls[Cut].knob.getBounds().getCentre()) == Cut);
+    auto sendCC = [&](int ch, int cc, int v) {
+        AudioBuffer<float> buf(2, 128);
+        MidiBuffer events;
+        events.addEvent(MidiMessage::controllerEvent(ch, cc, v), 3);
+        synth.processBlock(buf, events);
+        ed.pollLearn();
+        m.timerCallback();
+    };
+    ed.selectLearn(Cut, false);
+    sendCC(1, 1, 64);
+    CHECK(m.armed == Cut && synth.engine.wheel > .49f);
+    ed.change(MpeZone, 1);
+    sendCC(2, 74, 127);
+    CHECK(m.armed == Cut && synth.engine.members[2].slide == 1);
+    ed.change(MpeZone, 0);
+    sendCC(2, 64, 0);
+    CHECK(m.armed == Cut);
+    sendCC(2, 21, 60);
+    CHECK(m.slots[Cut].key == MidiLearn::code(2, 21));
+    sendCC(2, 21, 127);
+    CHECK(ed.value(Cut) == specs[Cut].hi);
+    sendCC(1, 21, 0);
+    CHECK(ed.value(Cut) == specs[Cut].hi);
+    sendCC(2, 21, 0);
+    CHECK(ed.value(Cut) == specs[Cut].lo);
+    ed.selectLearn(Res, false);
+    sendCC(2, 21, 12);
+    CHECK(m.slots[Cut].key == 0);
+    ed.undo.onClick();
+    CHECK(m.slots[Cut].key == MidiLearn::code(2, 21) && !m.slots[Res].key);
+    ed.selectLearn(Res, false);
+    sendCC(2, 22, 60);
+    ed.selectLearn(Drive, false);
+    snap("MidiMap.png");
+    ed.mapKey.onClick();
+    CHECK(!ed.learn.isVisible() && m.armed < 0);
+    MemoryBlock mapped;
+    synth.getStateInformation(mapped);
+    ed.selectLearn(Cut, true);
+    CHECK(!m.slots[Cut].key);
+    ed.undo.onClick();
+    CHECK(m.slots[Cut].key == MidiLearn::code(2, 21));
+    ed.redo.onClick();
+    CHECK(!m.slots[Cut].key);
+    synth.setStateInformation(mapped.getData(), int(mapped.getSize()));
+    ed.checkpoint();
+    CHECK(!ed.undo.isEnabled() && m.slots[Cut].key == MidiLearn::code(2, 21));
+    ed.use(1);
+    CHECK(m.slots[Cut].key == MidiLearn::code(2, 21));
+    auto &knob = ed.controls[Cut].knob;
+    float beforeCut = ed.value(Cut);
+    {
+        Slider::ScopedDragNotification drag(knob);
+        knob.setValue(888, sendNotificationSync);
+        knob.setValue(1234, sendNotificationSync);
+    }
+    ed.checkpoint();
+    CHECK(ed.value(Cut) != beforeCut);
+    ed.undo.onClick();
+    CHECK(ed.value(Cut) == beforeCut);
+    ed.redo.onClick();
+    CHECK(std::abs(ed.value(Cut) - 1234) < .1f);
+    fprintf(stderr, "Undo, redo, MIDI learn, control changes and mapping recall passed.\n");
     fprintf(stderr, "Verified controls, Init, undo, power, migration, audio. MIDI peak %.4f\n", peak);
 }

@@ -6,7 +6,7 @@ struct StepPanel : Component, private Timer {
     ComboBox picks[4];
     const int ids[4]{SeqRoot, SeqScale, SeqDestA, SeqDestB};
     std::unique_ptr<FileChooser> chooser;
-    Patch backup{};
+    std::function<void()> boundary, undo;
     int cursor = -1, row = -1, last = -1, initial = 0, focusRow = Intensity, centre = 2, paintMode = 0, startY = 0;
     bool erase = false;
     String status;
@@ -22,8 +22,8 @@ struct StepPanel : Component, private Timer {
         return p;
     }
     void remember() {
-        backup = snapshot();
-        actions[4].setEnabled(true);
+        if (boundary)
+            boundary();
     }
     void apply(const Patch &p) {
         for (int i = 0; i < Count; i++)
@@ -91,12 +91,12 @@ struct StepPanel : Component, private Timer {
         if (k >= 5)
             return files(k == 6);
         if (k == 4) {
-            auto p = backup;
-            remember();
-            apply(p);
+            if (undo)
+                undo();
             return;
         }
         remember();
+        auto backup = snapshot();
         auto p = backup;
         for (int r = 0; r < 9; r++) {
             int n = length(r);
