@@ -7,6 +7,7 @@ static String idFor(int i) {
     return "ember" + String(i);
 }
 static String labelFor(int i) {
+    if (i >= PitchDepth) return specs[i].name;
     return (i == TideTime || i == TideFeedback ? String("Tide ")
             : i >= MoonFirst                   ? String("Moon ")
             : i >= TideFirst                   ? String("Tide ")
@@ -19,6 +20,10 @@ static String labelFor(int i) {
            specs[i].name;
 }
 static String formatted(int i, float v) {
+    if (i == PitchDepth)
+        return String(v, 2) + " st";
+    if (i == Noise)
+        return String(v * 100, 2) + "%";
     if (i == TideTime || i == MoonPre)
         return String(v, 1) + " ms";
     if (i == TideFeedback)
@@ -90,7 +95,11 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= DigitalBank ? 4 : i == EnvTiming ? 3 : i >= StackMode ? 2 : 1);
+        ParameterID id(idFor(i), i >= PitchDepth    ? 5
+                                 : i >= DigitalBank ? 4
+                                 : i == EnvTiming   ? 3
+                                 : i >= StackMode   ? 2
+                                                    : 1);
         if (s.options)
             l.add(std::make_unique<AudioParameterChoice>(
                 id, labelFor(i), StringArray::fromTokens(s.options, "|", ""), int(preset(0)[i])));
@@ -104,7 +113,7 @@ static State::ParameterLayout layout() {
                     [](float a, float b, float x) { return std::log(x / a) / std::log(b / a); });
             if (i == Glide || i == Speed || i == Spin)
                 r.skew = .45f;
-            if (i >= Direct && i < OnA && (i - Direct) % 8 < 3) {
+            if (i == PitchDepth || (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
                 r.skew = .44f;
                 r.symmetricSkew = true;
             }
@@ -294,6 +303,13 @@ struct Instrument : AudioProcessor {
                         tree.addChild(node, -1, nullptr);
                     }
                 }
+                for (int i = PitchDepth; i < Count; i++)
+                    if (!tree.getChildWithProperty("id", idFor(i)).isValid()) {
+                        ValueTree node("PARAM");
+                        node.setProperty("id", idFor(i), nullptr);
+                        node.setProperty("value", specs[i].init, nullptr);
+                        tree.addChild(node, -1, nullptr);
+                    }
                 state.replaceState(tree);
                 identify(restored, tree.getProperty("soundName", "User sound").toString(),
                          tree.getProperty("soundCategory", "Other").toString());
@@ -644,7 +660,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 c.knob.setColour(Slider::rotarySliderFillColourId,
                                  (i >= Direct && i < OnA) || i >= KeyMap ? sage : copper);
                 c.sa = std::make_unique<State::SliderAttachment>(s.state, idFor(i), c.knob);
-                c.knob.setMouseDragSensitivity(175);
+                c.knob.setMouseDragSensitivity(i == PitchDepth ? 270 : 175);
                 c.knob.setDoubleClickReturnValue(true, preset(9)[i]);
             }
             if (c.ca || c.sa) {
@@ -660,6 +676,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                     c.knob.onDragStart = [this, i] {
                         moving = i;
                         readout(i);
+                        if (i == PitchDepth && !value(PitchSource) && !enabled(OnL1))
+                            change(OnL1, 1);
                         if (i == DigMod && !enabled(OnL2))
                             change(OnL2, 1);
                         if (i >= Direct && i < OnA) {
@@ -722,6 +740,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             if (!c.knob.isVisible() && !c.choice.isVisible())
                 continue;
             bool active = c.gate < 0 || enabled(c.gate);
+            if (i == PitchDepth && !value(PitchSource) && !enabled(OnL1))
+                active = false;
             if (i == DigMod && !enabled(OnL2))
                 active = false;
             if (page == 9 && i != Gain && i != EchoEngine && i != VerbEngine) {
@@ -818,6 +838,12 @@ struct Editor : AudioProcessorEditor, private Timer {
                 (page == 2 && family == 1) || (page == 1 && family == 1 && (i == Width || i == JDepth)) ||
                 (page == 7 && i == Grit && circuit);
             c.knob.setSliderStyle(linear ? Slider::LinearVertical : Slider::RotaryHorizontalVerticalDrag);
+            if (i == Noise) {
+                // UI taper only. Keep host automation and the mixer's linear gain unchanged.
+                c.knob.setSliderSnapsToMousePosition(!linear);
+                c.knob.setMouseDragSensitivity(linear ? 300 : 175);
+                c.knob.setNormalisableRange(NormalisableRange<double>(0., 1., 0., linear ? .5 : 1.));
+            }
         }
         int title = name == "-" ? 0 : 19;
         if (title) {
@@ -943,11 +969,13 @@ struct Editor : AudioProcessorEditor, private Timer {
                     m == 0   ? "Feedback"
                     : m == 2 ? "VCA color"
                              : "A / B");
-            power(OnSub, 548, 265, 55, 28);
-            power(OnNoise, 656, 265, 55, 28);
-            put(Sub, 521, 294, 106, 88, "Sub", OnSub);
-            put(Noise, 631, 294, 106, 88, "Noise", OnNoise);
-            put(HPMode, 529, 388, 201, 58, "HPF / FEEDBACK");
+            power(OnSub, 528, 262, 54, 28);
+            power(OnNoise, 598, 262, 54, 28);
+            put(Sub, 520, 291, 69, 96, "Sub", OnSub);
+            put(Noise, 590, 291, 69, 96, "Noise", OnNoise);
+            put(PitchDepth, 660, 264, 84, 87, "Pitch mod");
+            put(PitchSource, 660, 352, 84, 34, "-");
+            put(HPMode, 529, 390, 201, 55, "HPF / FEEDBACK");
             if (f == 0 && circuit) {
                 put(Cut, 760, 160, 79, 175, "Cutoff", OnFilter);
                 put(Res, 839, 160, 74, 175, "Res", OnFilter);
@@ -986,7 +1014,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             }
             for (int j = 0; j < 2; j++) {
                 int x = 21 + j * 533;
-                box(x, 460, 525, 133, j ? "F ENV" : "AMP", sage);
+                box(x, 460, 525, 133, j ? "F ENV" : "AMP", copper);
                 put(StyleA + j, x + 74, 465, 125, 31, "-");
                 for (int k = 0; k < 4; k++)
                     put(A + j * 4 + k, x + 196 + 61 * k, 467, 61, 119,
@@ -1025,8 +1053,11 @@ struct Editor : AudioProcessorEditor, private Timer {
                 row(28, 264, 1042, 79, {SubForm, Color, SubSrc, Blend, FM, PWM, FilterFM});
             box(21, 355, 1058, 114, "VOICE CHARACTER");
             row(28, 385, 1042, 79, {StyleA, StyleF, Follow, Drift, Variation, Spread, Pan});
-            box(21, 476, 1058, 117, "PERFORMANCE");
-            row(28, 506, 1042, 81, {Mode, Glide, Vel, Vib, Bend, Retrig, EnvTiming});
+            box(21, 476, 800, 117, "PERFORMANCE");
+            row(27, 506, 787, 81, {Mode, Glide, Vel, Vib, Bend, Retrig, EnvTiming});
+            box(829, 476, 250, 117, "PITCH MOD");
+            put(PitchDepth, 839, 505, 107, 83, "Depth");
+            put(PitchSource, 950, 506, 118, 73, "Source");
         }
         if (page == 2) {
             box(21, 113, 1058, 156, "ARPEGGIATOR");
@@ -1224,22 +1255,18 @@ struct Editor : AudioProcessorEditor, private Timer {
         text("OUTPUT", 920, 14, 75, 35, 14, cream);
         for (auto &card : plates) {
             Rectangle<float> r(card.x, card.y, card.w, card.h);
-            int family = familyAt(card.x, card.y);
-            Colour tops[] = {Colour(0xff343333), Colour(0xff374552), Colour(0xff443933), Colour(0xff413d40),
-                             Colour(0xff323235)};
-            Colour bottoms[] = {Colour(0xff19191b), Colour(0xff18232c), Colour(0xff211b19), Colour(0xff242125),
-                                Colour(0xff1c1c20)};
+            const Colour top(0xff343333), bottom(0xff19191b);
             g.setColour(Colours::black);
             g.fillRoundedRectangle(r.expanded(2), 5);
-            g.setGradientFill(ColourGradient(tops[family], 0, r.getY(), bottoms[family], 0, r.getBottom(), false));
+            g.setGradientFill(ColourGradient(top, 0, r.getY(), bottom, 0, r.getBottom(), false));
             g.fillRoundedRectangle(r, 4);
             for (int k = 2; k < card.h - 2; k++) {
                 g.setColour(Colours::white.withAlpha(float(.012 + .011 * std::sin(k * 32.79))));
                 g.drawHorizontalLine(card.y + k, r.getX() + 2, r.getRight() - 2);
             }
-            g.setColour(tops[family].brighter(.4f));
+            g.setColour(top.brighter(.4f));
             g.drawRoundedRectangle(r.reduced(.6f), 4, 1);
-            Colour c = family == 4 ? card.color : accent(family);
+            Colour c = card.color;
             text(card.text, card.x + 15, card.y + 7, card.w - 30, 26, 16, c, false);
             if (!page && card.y == 113) {
                 float x = card.x + card.w - 11, y = card.y + card.h - 11;
@@ -1270,19 +1297,12 @@ struct Editor : AudioProcessorEditor, private Timer {
                 g.setColour(Colour(0xff514e50));
                 g.fillRect(x, y, w, h);
             };
-            auto style = [](int i) { return accent(i < 0 ? 4 : i); };
+
             for (int n = 0; n < 3; n++) {
                 int x = n == 0 ? 32 : n == 1 ? 525 : 764;
                 int len = n == 0 ? 464 : n == 1 ? 210 : 304;
-                int family = familyAt(x, 151);
-                g.setColour(accent(family));
+                g.setColour(copper);
                 g.fillRect(x, 151, len, 2);
-                if (family == 1) {
-                    g.setColour(Colour(0xffea5341));
-                    g.fillRect(x, 151, len / 3, 3);
-                }
-                if (family == 2)
-                    g.fillRect(x, 155, len, 1);
             }
             auto scope = [&](int j, int core, int wave, int x, int y, int width, int height) {
                 float pw = value(j == 2 ? PwC : Width);
@@ -1298,8 +1318,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                     else
                         curve.lineTo(x + 6 + t, cy);
                 }
-                display(curve, x, y, width, height,
-                        enabled(OnA + j) ? (b == 4 ? sage : style(b - 1)) : Colours::grey);
+                display(curve, x, y, width, height, enabled(OnA + j) ? copper : Colours::grey);
             };
             if (b != 2) {
                 for (int j = 0; j < (b >= 3 ? 2 : 3); j++) {
@@ -1316,16 +1335,16 @@ struct Editor : AudioProcessorEditor, private Timer {
             } else {
                 for (int j = 0; j < 2; j++) {
                     int x = 35 + 237 * j;
-                    text(j ? "PULSE" : "SAW", x, 157, 134, 30, 16, accent(1), false);
+                    text(j ? "PULSE" : "SAW", x, 157, 134, 30, 16, copper, false);
                     scope(j, 1, j, x, 199, 131, 75);
                 }
                 line(34, 288, 458, 1);
                 line(34, 399, 458, 1);
                 text("Sub range", 39, 404, 91, 37, 14, cream, false);
-                text("Single clock", 316, 404, 158, 37, 14, accent(1));
+                text("Single clock", 316, 404, 158, 37, 14, copper);
             }
             line(525, 257, 210, 1);
-            line(630, 265, 1, 115);
+            line(659, 265, 1, 118);
             for (int j = 0; j < 2; j++) {
                 int x = 35 + 533 * j;
                 auto norm = [&](int k) { return synth.state.getParameter(idFor(A + 4 * j + k))->getValue(); };
@@ -1356,7 +1375,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 drawStage(2, peak, knee, sustain, 1);
                 env.lineTo(rest, 575 - 68 * sustain);
                 drawStage(0, rest, x + 171, 0, sustain);
-                display(env, x, 499, 177, 84, accent(styles[j]));
+                display(env, x, 499, 177, 84, copper);
             }
         }
         if (page == 6) {
@@ -1391,7 +1410,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (page == 2)
             text(enabled(OnArp) ? "ARP ON" : "Use ARP above to start", 196, 121, 220, 23, 14, cream, false);
         const char *hints[] = {
-            "Signal opens the HPF and feedback controls. Space opens TideEcho II and MoonHall II.",
+            "Pitch mod uses LFO 1 or the filter envelope. Drag the J noise fader for fine level control.",
             "Calibrated ADSR reaches the displayed times and levels before modulation. Legacy recalls the "
             "original curves.",
             "Swap each LFO above. Global uses the Voice reset setting. Assign destinations on Modulation or "

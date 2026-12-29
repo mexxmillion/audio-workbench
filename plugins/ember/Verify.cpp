@@ -6,6 +6,7 @@
     }
 int main() {
     ScopedJuceInitialiser_GUI init;
+    CHECK(labelFor(PitchDepth) == "Pitch mod" && labelFor(PitchSource) == "Pitch source");
     Instrument synth;
     synth.prepareToPlay(48000, 512);
     auto folder = File::getCurrentWorkingDirectory().getChildFile("preset-test-" + Uuid().toString());
@@ -24,6 +25,39 @@ int main() {
         auto str = param->getText(param->convertTo0to1(v), 32);
         CHECK(std::abs(param->convertFrom0to1(param->getValueForText(str)) - v) < .0001f);
     }
+    for (int b = 0; b < 5; b++)
+        for (int src = 0; src < 2; src++)
+            for (int depth : {-12, 0, 12}) {
+                Engine e;
+                e.target = preset(9);
+                e.target[DigitalBank] = b == 4;
+                e.target[Bank] = b % 4;
+                e.target[FA] = .001f;
+                e.target[FS] = 1;
+                e.target[PitchSource] = src;
+                e.target[PitchDepth] = depth;
+                e.target[OnL1] = 1;
+                e.target[Shape1] = 3;
+                e.target[Delay1] = 0;
+                e.target[L1] = 1;
+                e.prepare(48000);
+                e.update();
+                e.note(69, 1);
+                float o[2];
+                for (int k = 0; k < 100; k++)
+                    e.render(o);
+                auto &voice = e.voices[0];
+                float before = voice.pa;
+                e.render(o);
+                float hz = wrap(voice.pa - before) * 48000;
+                CHECK(std::abs(hz - 440 * std::exp2(depth / 12.f)) < .25f);
+                voice.lfo[0] = .75f;
+                before = voice.pa;
+                e.render(o);
+                hz = wrap(voice.pa - before) * 48000;
+                CHECK(std::abs(hz - 440 * std::exp2((src ? depth : -depth) / 12.f)) < .25f);
+            }
+    fprintf(stderr, "Pitch direction and source checks passed in all banks.\n");
     bool seen[Count]{};
     auto snap = [&](String file) {
         auto image = ed.createComponentSnapshot(ed.getLocalBounds());
@@ -58,6 +92,20 @@ int main() {
         }
         for (int page = 0; page < 3; page++) {
             ed.tabs[page].onClick();
+            if (page == 0 && b == 2) {
+                auto &noise = ed.controls[Noise].knob;
+                CHECK(noise.isVertical() && !noise.getSliderSnapsToMousePosition());
+                CHECK(noise.getMouseDragSensitivity() == 300);
+                CHECK(std::abs(noise.proportionOfLengthToValue(.1) - .01) < 1.e-6);
+                CHECK(std::abs(noise.proportionOfLengthToValue(.5) - .25) < 1.e-6);
+                CHECK(std::abs(noise.valueToProportionOfLength(.01) - .1) < 1.e-6);
+                noise.setValue(.015, sendNotificationSync);
+                CHECK(std::abs(synth.state.getParameter(idFor(Noise))->getValue() - .015f) < 1.e-6f);
+            }
+            if (page == 0 && b == 3) {
+                auto &noise = ed.controls[Noise].knob;
+                CHECK(!noise.isVertical() && std::abs(noise.getValue() - .015) < 1.e-6);
+            }
             if (page == 2 && b == 2)
                 snap("Stepped.png");
             if (!page)
@@ -155,6 +203,8 @@ int main() {
     ed.tabs[10].onClick();
     bank.title.setText("Warm Test", false);
     bank.tag.setSelectedId(2, dontSendNotification);
+    ed.change(PitchSource, 1);
+    ed.change(PitchDepth, -3.75f);
     auto saved = bank.snapshot();
     bank.save.onClick();
     ed.timerCallback();
@@ -162,6 +212,15 @@ int main() {
           bank.status.getText().startsWith("Saved"));
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
+    auto doc = JSON::parse(file.loadFileAsString());
+    CHECK(int(doc["version"]) == 2);
+    doc.getDynamicObject()->setProperty("version", 1);
+    for (int i = PitchDepth; i < Count; i++)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto earlier = folder.getChildFile("legacy-test.json");
+    CHECK(earlier.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry priorSound;
+    CHECK(bank.read(earlier, priorSound) && priorSound.data[PitchDepth] == 0 && priorSound.data[PitchSource] == 0);
     MemoryBlock savedProject;
     synth.getStateInformation(savedProject);
     ed.use(9);
@@ -170,6 +229,7 @@ int main() {
     ed.use(1);
     bank.loadFile(file);
     CHECK(synth.identity().first == "Warm Test");
+    CHECK(std::abs(ed.value(PitchDepth) + 3.75f) < .001f && ed.value(PitchSource) == 1);
     ed.change(Cut, 1337);
     bank.save.onClick();
     CHECK(bank.confirm == file);
@@ -202,6 +262,14 @@ int main() {
     CHECK(ed.value(BusModel) == 3 && ed.value(HPMode) == 4 && ed.value(VerbEngine) == 1 &&
           ed.value(EchoEngine) == 1);
     auto prior = AudioProcessor::getXmlFromBinary(space.getData(), int(space.getSize()));
+    auto v18 = ValueTree::fromXml(*prior);
+    for (int i = PitchDepth; i < Count; i++)
+        v18.removeChild(v18.getChildWithProperty("id", idFor(i)), nullptr);
+    MemoryBlock older;
+    AudioProcessor::copyXmlToBinary(*v18.createXml(), older);
+    ed.change(PitchDepth, -8);
+    synth.setStateInformation(older.getData(), int(older.getSize()));
+    CHECK(ed.value(PitchDepth) == 0);
     auto prevState = ValueTree::fromXml(*prior);
     for (int i = DigitalBank; i < Count; i++)
         prevState.removeChild(prevState.getChildWithProperty("id", idFor(i)), nullptr);

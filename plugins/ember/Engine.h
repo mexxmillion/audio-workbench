@@ -212,6 +212,8 @@ enum Param {
     TideFeedback,
     MoonPre,
     MoonDamp,
+    PitchDepth,
+    PitchSource,
     Count
 };
 struct Spec {
@@ -522,7 +524,9 @@ inline constexpr Spec specs[] = {
     {"Echo time", 10, 2000, 375, nullptr, true},
     {"Repeats", 0, 100, 39},
     {"Pre-delay", 0, 250, 28},
-    {"Damp freq", 500, 18000, 5500, nullptr, true}};
+    {"Damp freq", 500, 18000, 5500, nullptr, true},
+    {"Pitch mod", -12, 12, 0},
+    {"Pitch source", 0, 1, 0, "LFO 1|ENV 2"}};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1868,8 +1872,10 @@ struct Engine {
             if (bank == 3)
                 ca = cb = 2;
             bool dual = bank == 3 || bank == 0;
+            // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
                           src[1] * (p[Vib] * .65f + pressure * p[Touch]) + mod[1] * 12;
+            pitch += p[PitchDepth] * (p[PitchSource] ? env : src[1]);
             float base = 220 / sr * std::exp2((pitch - 69) / 12);
             // Fixed card calibration plus independent, slowly moving VCO offsets.
             if (p[Wander] && --v.countdown <= 0) {

@@ -1,18 +1,4 @@
 // Hardware families are assigned per control at layout time.
-static Colour accent(int family) {
-    switch (family) {
-    case 0:
-        return Colour(0xffffc476);
-    case 1:
-        return Colour(0xff83d4ff);
-    case 2:
-        return Colour(0xffffa36d);
-    case 3:
-        return Colour(0xffff912f);
-    default:
-        return sage;
-    }
-}
 struct Hardware : LookAndFeel_V4 {
     int family;
     explicit Hardware(int model) : family(model) {}
@@ -28,14 +14,14 @@ struct Hardware : LookAndFeel_V4 {
         g.fillRoundedRectangle(r, 2);
         Path arrow;
         arrow.addTriangle(w - 20, h * .44f, w - 10, h * .44f, w - 15, h * .64f);
-        g.setColour(down ? cream : accent(family));
+        g.setColour(down ? cream : copper);
         g.fillPath(arrow);
     }
     void drawRotarySlider(Graphics &g, int x, int y, int w, int h, float pos, float start, float end,
                           Slider &s) override {
         float cx = x + w * .5f, cy = y + h * .5f, R = std::min(w, h) * .465f, angle = start + (end - start) * pos;
         const bool big = R > 44, prophet = family == 2, metal = family == 0;
-        auto colour = accent(family);
+        auto colour = copper;
         auto mark = [&](float a, float from, float to, float width) {
             float u = std::sin(a), v = -std::cos(a);
             g.drawLine(cx + u * from, cy + v * from, cx + u * to, cy + v * to, width);
@@ -88,7 +74,7 @@ struct Hardware : LookAndFeel_V4 {
         }
         bevel(.84f * r, 0, 0xff555353, 0xff0b0a0b);
         bevel(.795f * r, 0, 0xff353536, 0xff101011);
-        if (metal) {
+        {
             // Spun aluminium with two opposed highlights and a machined rim.
             disc(.62f * r, 0, Colour(0xff080809));
             bevel(.585f * r, 0, 0xfffcf9eb, 0xff777571);
@@ -106,15 +92,6 @@ struct Hardware : LookAndFeel_V4 {
             mark(angle, r * .56f, r * 1.02f, big ? 6 : 3.7f);
             g.setColour(cream);
             mark(angle, r * .59f, r, big ? 4 : 2.4f);
-        } else {
-            if (prophet) {
-                bevel(r * .67f, 0, 0xff111012, 0xff65615a);
-                bevel(r * .62f, 0, 0xff403c37, 0xff1b191a);
-            }
-            g.setColour(Colour(0xff080708));
-            mark(angle, .23f * r, .96f * r, big ? 7 : 4);
-            g.setColour(cream);
-            mark(angle, .24f * r, .94f * r, big ? 4 : 2.3f);
         }
         if (s.isMouseOverOrDragging()) {
             g.setColour(colour);
@@ -154,7 +131,7 @@ struct Hardware : LookAndFeel_V4 {
         surface.addColour(.86, Colour(0xff363538));
         g.setGradientFill(surface);
         g.fillRoundedRectangle(cx - a, pos - b, 2 * a, 2 * b, 1.6f);
-        g.setColour(juno ? Colour(0xfff7efe2) : Colour(0xffff8b1b));
+        g.setColour(copper);
         g.fillRect(cx - a + 1, pos - 1.6f, 2 * a - 2, 3.2f);
     }
 };

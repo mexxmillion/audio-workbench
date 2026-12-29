@@ -1,6 +1,14 @@
-# Ember 1.8
+# Ember 1.9
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
+
+## Pitch modulation and mixer controls
+
+On Sound, use Pitch mod next to Noise or open Voice for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are on Arp & LFO. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
+
+Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
+
+Version 1.8 patches and sessions load with zero pitch depth. Newly saved .ember files use format 2 to store the two extra parameters and need Ember 1.9 or later.
 
 ## Presets
 
@@ -41,7 +49,7 @@ In Calibrated mode attack reaches peak, decay reaches the sustain level and rele
 For the timing tests compile Source/EnvelopeTest.cpp with clang++ -std=c++17 -O3.
 
 ## Hardware panels
-On Sound, choose oscillators, mixer, filter and both envelopes independently. Load DJP - Honey for an example with three hardware families. The controls follow each selected module. D uses silver caps, J uses white fader markers and blue panels, and P uses black ribbed knobs. The D Series filter selector beside Drive switches between Ladder and Cascade. Cascade uses orange fader markers. The host still identifies the D family as D Ladder for compatibility. The 32 to 2 ft range controls on D oscillators A and B adjust octaves independently of Tune.
+On Sound, choose oscillators, mixer, filter and both envelopes independently. Load DJP - Honey for an example with three hardware families. The controls follow each selected module. All models share charcoal panels, silver knob caps and amber markings. Knob grips, tick patterns and fader layouts still follow the module. The D Series filter selector beside Drive switches between Ladder and Cascade. The host still identifies the D family as D Ladder for compatibility. The 32 to 2 ft range controls on D oscillators A and B adjust octaves independently of Tune.
 
 The drawings are original interpretations. Existing parameter IDs are unchanged.
 
