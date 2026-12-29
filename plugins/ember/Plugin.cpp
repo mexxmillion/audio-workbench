@@ -495,12 +495,76 @@ struct Editor : AudioProcessorEditor, private Timer {
     }
     int spacePage = 0, shownHP = -1, fxChoice = -1;
     Image panel = ImageFileFormat::loadFrom(BinaryData::Panel_png, BinaryData::Panel_pngSize);
-    static constexpr int expressionPage = 11;
+    static constexpr int expressionPage = 6;
     static constexpr int primary[] = {0, expressionPage, 7, 2, 5, 10};
     ComboBox advanced;
     int meters[3]{};
+    int hoverParam = -1;
+    String expressionHelp(int i) const {
+        if (i >= VelocityMap && i < StackMode) {
+            bool key = i >= KeyMap;
+            int k = i - (key ? KeyMap : VelocityMap);
+            String lead = key ? "On higher notes, positive depth " : "On harder strikes, positive depth ";
+            if (k < 6) {
+                const char *action[] = {"increases level. Negative depth reduces it.",
+                                        "opens the filter. Negative depth closes it.",
+                                        "increases resonance.",
+                                        "adds drive.",
+                                        "widens the pulse.",
+                                        "pans to the right."};
+                return lead + action[k];
+            }
+            String env = k < 10 ? "amp" : "filter";
+            int stage = (k - 6) % 4;
+            if (stage == 2)
+                return lead + "raises the held " + env + " envelope level. Use Release for a longer tail.";
+            return lead + "lengthens the " + env + " " +
+                   String(specs[i].name).fromLastOccurrenceOf(" ", false, false).toLowerCase() +
+                   ". Negative depth shortens it.";
+        }
+        switch (i) {
+        case Vel:
+            return "Amp sensitivity attenuates softer notes. Level trim works in both directions around velocity "
+                   "64.";
+        case FilterVel:
+            return "Env depth reduces the filter envelope on soft notes. Cutoff shifts the filter directly.";
+        case FilterKey:
+            return "Env speed shortens filter envelope times on higher keys and lengthens them on lower keys.";
+        case JKeyA:
+        case JKeyF:
+            return "J speed scales the J envelope rate with key position. Higher notes play faster.";
+        case PVelA:
+        case PVelF:
+            return "P depth reduces the P envelope output on soft notes.";
+        case PVel:
+            return "P cutoff adds the P filter's own velocity response to the main cutoff mapping.";
+        case Touch:
+            return "Press harder after the strike to add LFO 1 vibrato across the MIDI channel.";
+        case Vib:
+            return "Base vibrato is always present when LFO 1 is on. Set it to zero for controller-only vibrato.";
+        case PressureCut:
+            return "Channel pressure shifts cutoff by the displayed number of octaves at full pressure.";
+        case PressureLevel:
+            return "Channel pressure raises or lowers the volume of all held notes.";
+        case WheelVib:
+            return "The mod wheel adds LFO 1 vibrato on top of base and aftertouch vibrato.";
+        case WheelCut:
+            return "The mod wheel shifts cutoff independently of the amp envelope.";
+        case AddDepth:
+            return "Env + wheel sends both the amp envelope and mod wheel to cutoff. It can change the attack "
+                   "with the wheel down.";
+        case Bend:
+            return "Sets the pitch bend range in semitones in either direction.";
+        default:
+            return {};
+        }
+    }
+    TextButton maps{"Velocity & key response"}, lfoLink{"Vibrato settings"};
+    static Point<int> meterOrigin(int k) {
+        return k == 0 ? Point<int>(353, 127) : Point<int>(34 + 533 * (k - 1), 516);
+    }
     TextButton routes[4];
-    TextButton tabs[12], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
+    TextButton tabs[11], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
     struct Control {
         Label label;
         Slider knob;
@@ -656,28 +720,32 @@ struct Editor : AudioProcessorEditor, private Timer {
                 browser.loadEntry(i);
             menu.setSelectedId(browser.currentIndex() + 1, dontSendNotification);
         };
-        const char *titles[] = {"SOUND",        "Voice details", "ARP & LFO", "Modulation",
-                                "Matrix",       "EFFECTS",       "MIDI maps", "ANALOG",
-                                "Signal & HPF", "Space FX",      "PRESETS",   "EXPRESSION"};
+        const char *titles[] = {"SOUND",      "Voice details", "ARP & LFO",    "Modulation", "Matrix", "EFFECTS",
+                                "EXPRESSION", "ANALOG",        "Signal & HPF", "Space FX",   "PRESETS"};
         for (int i = 0; i < 4; ++i) {
             addChildComponent(routes[i]);
             routes[i].getProperties().set("route", true);
             routes[i].setMouseCursor(MouseCursor::PointingHandCursor);
-            routes[i].onClick = [this, i] { tabs[i == 3 ? 7 : 4].onClick(); };
-            routes[i].setBounds(36, 207 + 160 * std::min(i, 2) + (i == 3 ? 22 : 0), 160, 22);
+            routes[i].onClick = [this] { tabs[4].onClick(); };
         }
-        routes[3].setButtonText("Analog  /  Add depth");
+        for (auto *key : {&maps, &lfoLink}) {
+            addChildComponent(*key);
+            key->getProperties().set("route", true);
+            key->setMouseCursor(MouseCursor::PointingHandCursor);
+        }
+        maps.onClick = [this] { tabs[expressionPage].onClick(); };
+        lfoLink.onClick = [this] { tabs[2].onClick(); };
         addAndMakeVisible(advanced);
         advanced.setTextWhenNothingSelected("ADVANCED");
         advanced.setJustificationType(Justification::centred);
-        for (int id : {1, 8, 3, 4, 6, 9})
+        for (int id : {1, 8, 3, 4, 9})
             advanced.addItem(String("ADV  /  ") + titles[id], id);
         advanced.onChange = [this] {
             int id = advanced.getSelectedId();
             if (id > 0)
                 tabs[id].onClick();
         };
-        for (int j = 0; j < 12; j++) {
+        for (int j = 0; j < 11; j++) {
             auto &t = tabs[j];
             t.getProperties().set("selector", true);
             addChildComponent(t);
@@ -808,9 +876,22 @@ struct Editor : AudioProcessorEditor, private Timer {
     }
     void timerCallback() override {
         if (page == expressionPage) {
+            int hovered = moving;
+            if (hovered < 0)
+                for (int i = 0; i < Count; ++i) {
+                    auto &c = controls[i];
+                    if (c.knob.isVisible() && (c.knob.isMouseOver(true) || c.label.isMouseOver(true))) {
+                        hovered = i;
+                        break;
+                    }
+                }
+            if (hovered != hoverParam) {
+                hoverParam = hovered;
+                repaint(22, 596, 1056, 27);
+            }
             // Existing matrix assignments add to the dedicated performance depths.
-            constexpr int sourceIds[] = {5, 7, 6};
-            for (int k = 0; k < 3; ++k) {
+            constexpr int sourceIds[] = {5, 7, 6, 8};
+            for (int k = 0; k < 4; ++k) {
                 int count = 0, target = 0;
                 if (enabled(OnMatrix))
                     for (int i = Matrix; i < Fx; i += 3)
@@ -824,14 +905,14 @@ struct Editor : AudioProcessorEditor, private Timer {
                                                                  ? controls[Matrix + 1].choice.getItemText(target)
                                                                  : String(count) + " routes"));
             }
-            routes[3].setVisible(value(AddDepth) != 0);
-        }
-        if (page == expressionPage) {
             int input[] = {synth.lastVelocity.load(), synth.lastPressure.load(), synth.lastWheel.load()};
             for (int k = 0; k < 3; k++)
                 if (meters[k] != input[k]) {
                     meters[k] = input[k];
-                    repaint(30, 158 + 160 * k, 167, 75);
+                    {
+                        auto pos = meterOrigin(k);
+                        repaint(pos.x, pos.y - 5, 175, 24);
+                    }
                 }
         }
         if (moving < 0 && bubble.isVisible() && juce::Time::getMillisecondCounterHiRes() >= hideAt)
@@ -982,7 +1063,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
     }
     void resized() override {
-        moving = -1;
+        moving = hoverParam = -1;
         bubble.setVisible(false);
         plates.clear();
         for (auto &link : routes)
@@ -1133,9 +1214,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 if (f == 0) {
                     put(Cascade, 955, 318, 115, 35, "-", OnFilter);
                     put(DSlope, 955, 360, 115, 35, "-", OnFilter);
-                } else if (f == 2)
-                    put(PVel, 959, 314, 114, 89, "Velocity CV", OnFilter);
-                else
+                } else
                     put(Variation, 959, 314, 114, 89, "Tolerance", OnFilter);
             }
             for (int j = 0; j < 2; j++) {
@@ -1145,20 +1224,14 @@ struct Editor : AudioProcessorEditor, private Timer {
                 if (!j) {
                     put(PitchDepth, x + 10, 531, 84, 85, "Pitch mod");
                     put(PitchSource, x + 94, 539, 98, 60, "Source");
-                } else {
-                    put(FilterVel, x + 10, 531, 90, 85, "Env velocity");
-                    put(FilterKey, x + 100, 531, 92, 85, "Env key");
                 }
                 bool sliders = styles[j] == 1;
                 for (int k = 0; k < 4; k++)
-                    put(A + j * 4 + k, x + 196 + 61 * k, sliders ? 424 : 458, 61, sliders ? 190 : 120,
+                    put(A + j * 4 + k, x + 196 + (styles[j] ? 80 : 61) * k, sliders ? 424 : 458,
+                        styles[j] ? 80 : 61, sliders ? 190 : 120,
                         StringArray{"Attack", "Decay", "Sustain", "Release"}[k]);
                 if (!styles[j])
                     put(DReleaseA + j, x + 439, 479, 83, 77, "Tail");
-                else if (styles[j] == 1)
-                    put(JKeyA + j, x + 439, 424, 83, 190, "Key rate");
-                else
-                    put(PVelA + j, x + 439, 458, 83, 120, "Velocity");
             }
         }
         if (page == 1) {
@@ -1187,8 +1260,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                 row(28, 264, 1042, 79, {SubForm, Color, SubSrc, Blend, FM, PWM, FilterFM});
             box(21, 355, 1058, 114, "VOICE CHARACTER");
             row(28, 385, 1042, 79, {StyleA, StyleF, Follow, Drift, Variation, Spread, Pan});
-            box(21, 476, 800, 117, "PERFORMANCE");
-            row(27, 506, 787, 81, {Mode, Glide, Vel, Vib, Bend, Retrig, EnvTiming});
+            box(21, 476, 800, 117, "VOICE & TIMING");
+            row(27, 506, 787, 81, {Mode, Glide, Retrig, EnvTiming});
             box(829, 476, 250, 117, "PITCH MOD");
             put(PitchDepth, 839, 505, 107, 83, "Depth");
             put(PitchSource, 950, 506, 118, 73, "Source");
@@ -1236,45 +1309,54 @@ struct Editor : AudioProcessorEditor, private Timer {
             put(CrossE, 350, 500, 140, 88);
             put(CrossL, 585, 500, 140, 88);
         }
+        maps.setVisible(page == 0);
+        maps.setBounds(565, 548, 178, 40);
+        lfoLink.setVisible(page == expressionPage);
+        lfoLink.setBounds(34, 561, 160, 23);
         if (page == expressionPage) {
-            box(21, 113, 1058, 153, "VELOCITY");
-            put(Vel, 201, 137, 144, 112, "Amp level");
-            put(VelocityMap + 1, 345, 137, 144, 112, "Cutoff");
-            put(FilterVel, 489, 137, 144, 112, "Filter env");
-            put(VelocityMap + 2, 633, 137, 144, 112, "Resonance");
-            put(VelocityMap + 3, 777, 137, 144, 112, "Drive");
-            put(VelocityMap + 6, 921, 137, 144, 112, "Amp attack");
-            box(21, 273, 612, 153, "AFTERTOUCH");
-            put(Touch, 201, 297, 144, 112, "Vibrato");
-            put(PressureCut, 345, 297, 144, 112, "Cutoff");
-            put(PressureLevel, 489, 297, 144, 112, "Amp level");
-            box(21, 433, 612, 160, "MOD WHEEL  /  BEND");
-            put(WheelVib, 201, 457, 144, 112, "Vibrato");
-            put(WheelCut, 345, 457, 144, 112, "Cutoff");
-            put(Bend, 489, 457, 144, 112, "Bend range");
-            box(640, 273, 439, 153, "VIBRATO  /  LFO 1");
-            power(OnL1, 1006, 279, 58, 26);
-            put(Vib, 647, 309, 104, 109, "Base depth");
-            put(L1, 751, 309, 104, 109, "Rate", OnL1);
-            put(Clock1, 855, 309, 104, 109, "Clock", OnL1);
-            put(Shape1, 959, 309, 109, 109, "Shape", OnL1);
-            box(640, 433, 439, 160, "KEYBOARD");
-            row(648, 469, 416, 109, {Mode, Glide, FilterKey, Spread});
-        }
-        if (page == 6) {
-            for (int j = 0; j < 2; j++) {
+            // The two sources share the same destination order and knob centres.
+            for (int j = 0; j < 2; ++j) {
+                int x = 21 + 533 * j;
                 int first = j ? KeyMap : VelocityMap;
-                int y = 113 + j * 243;
-                Colour col = j ? sage : copper;
-                box(21, y, 1058, 111, j ? "KEY POSITION" : "NOTE VELOCITY", col);
-                box(21, y + 117, 525, 114, j ? "KEY / AMP ENV" : "VEL / AMP ENV", col);
-                box(553, y + 117, 526, 114, j ? "KEY / FILTER ENV" : "VEL / FILTER ENV", col);
-                for (int k = 0; k < 6; k++)
-                    put(first + k, 213 + 143 * k, y + 6, 135, 98);
-                for (int k = 0; k < 8; k++)
-                    put(first + 6 + k, 176 + 532 * (k / 4) + 90 * (k % 4), y + 124, 89, 100,
-                        StringArray{"Attack", "Decay", "Sustain", "Release"}[k % 4]);
+                box(x, 113, 525, 143, j ? "KEY POSITION" : "NOTE VELOCITY");
+                const char *targets[] = {"Level trim", "Cutoff", "Resonance", "Drive", "Pulse width", "Pan"};
+                for (int k = 0; k < 6; ++k)
+                    put(first + k, x + 5 + (f == 2 ? 74 : 86) * k, 157, f == 2 ? 74 : 86, 96, targets[k]);
+                if (f == 2 && !j)
+                    put(PVel, x + 449, 157, 73, 96, "P cutoff", OnFilter);
+                for (int env = 0; env < 2; ++env) {
+                    int y = 263 + 106 * env;
+                    box(x, y, 525, 99, env ? "FILTER ENV" : "AMP ENV");
+                    for (int stage = 0; stage < 4; ++stage)
+                        put(first + 6 + env * 4 + stage, x + 98 + stage * 70, y + 2, 70, 95,
+                            StringArray{"Attack", "Decay", "Sustain", "Release"}[stage]);
+                    if (!j)
+                        put(env ? FilterVel : Vel, x + 378, y + 2, styles[env] == 2 ? 72 : 140, 95,
+                            env                ? "Env depth"
+                            : styles[env] == 2 ? "Amp sens"
+                                               : "Amp sensitivity");
+                    if (j && env)
+                        put(FilterKey, x + 378, y + 2, styles[env] == 1 ? 72 : 140, 95, "Env speed");
+                    if (j && styles[env] == 1)
+                        put(JKeyA + env, x + (env ? 450 : 378), y + 2, env ? 72 : 140, 95, "J speed");
+                    if (!j && styles[env] == 2)
+                        put(PVelA + env, x + 450, y + 2, 72, 95, "P depth");
+                }
             }
+            box(21, 475, 525, 118, "AFTERTOUCH");
+            box(554, 475, 525, 118, "MOD WHEEL  /  BEND");
+            put(Touch, 205, 486, 84, 100, "Vibrato");
+            put(PressureCut, 289, 486, 84, 100, "Cutoff");
+            put(PressureLevel, 373, 486, 84, 100, "Amp level");
+            put(Vib, 457, 486, 84, 100, "Base vib");
+            put(WheelVib, 738, 486, 84, 100, "Vibrato");
+            put(WheelCut, 822, 486, 84, 100, "Cutoff");
+            put(AddDepth, 906, 486, 84, 100, "Env + wheel");
+            put(Bend, 990, 486, 84, 100, "Bend range");
+            routes[0].setBounds(183, 134, 154, 21);
+            routes[1].setBounds(34, 539, 167, 22);
+            routes[2].setBounds(567, 539, 167, 22);
+            routes[3].setBounds(903, 119, 165, 26);
         }
         if (page == 7) {
             box(21, 113, 1058, 149, "VOICE CARDS");
@@ -1287,10 +1369,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             row(565, 310, 504, 105, {Drift, Variation, Spread, Pan});
             box(21, 434, 525, 159, "FILTER ENV SQUARED   /   CUTOFF");
             row(35, 475, 496, 106, {SquareDepth, LagTime});
-            box(554, 434, 258, 159, "AMP ENV + WHEEL / CUT");
-            box(820, 434, 259, 159, "VCA");
-            put(AddDepth, 570, 475, 235, 106);
-            put(EnvGain, 828, 475, 235, 106, "Filter env to amp");
+            box(554, 434, 525, 159, "VCA");
+            put(EnvGain, 698, 475, 235, 106, "Filter env to amp");
         }
         if (page == 8) {
             box(21, 113, 1058, 86, "VOICE PATH", sage);
@@ -1560,28 +1640,34 @@ struct Editor : AudioProcessorEditor, private Timer {
             }
         }
         if (page == expressionPage) {
+            for (int x : {396, 929}) {
+                g.setColour(Colour(0x77918b80));
+                if (x == 396 || styles[0] == 1)
+                    g.drawVerticalLine(x, 271, 355);
+                g.drawVerticalLine(x, 377, 461);
+            }
+            for (int y : {293, 399}) {
+                text("Velocity", 33, y, 85, 21, 12, Colour(0xffc9c4ba), false);
+                text("Key position", 566, y, 85, 21, 12, Colour(0xffc9c4ba), false);
+            }
+            if (styles[0] != 1) {
+                text("Center", 945, 289, 117, 21, 12, cream);
+                text("MIDI 60", 945, 310, 117, 21, 13, copper);
+            }
+            text("Center 64", 177, routes[0].isVisible() ? 114 : 119, 140, 21, 12, cream, false);
+            text("Center MIDI 60", 708, 119, 151, 26, 12, cream, false);
             for (int k = 0; k < 3; ++k) {
-                int y = 158 + 160 * k;
-                text(k == 0   ? "Last note"
-                     : k == 1 ? "Channel pressure"
-                              : "CC 1",
-                     37, y, 118, 24, 12, cream, false);
-                g.setColour(copper);
-                g.setFont(digits(14));
-                g.drawText(String(meters[k]), 148, y, 38, 24, Justification::centredRight);
-                for (int n = 0; n < 24; ++n) {
-                    g.setColour(meters[k] * 24 > 127 * n ? copper : Colour(0xff101011));
-                    g.fillRect(38 + n * 6, y + 31, 4, 12);
+                auto pos = meterOrigin(k);
+                int x = pos.x, y = pos.y;
+                for (int n = 0; n < 22; ++n) {
+                    g.setColour(meters[k] * 22 > 127 * n ? copper : Colour(0xff101011));
+                    g.fillRect(x + 6 * n, y, 4, 10);
                 }
+                g.setFont(digits(13));
+                g.setColour(copper);
+                g.drawText(String(meters[k]), x + 132, y - 4, 35, 18, Justification::centredRight);
             }
         }
-        if (page == 6) {
-            text("Soft  /  Hard", 36, 151, 150, 24, 15, cream, false);
-            text("Center at 64", 36, 175, 150, 21, 14, cream, false);
-            text("Low  /  High", 36, 394, 150, 24, 15, cream, false);
-            text("Center at MIDI 60", 36, 418, 156, 21, 14, cream, false);
-        }
-
         if (page == 8) {
             String flow = controls[Bank].choice.getText() + "    >    " + controls[Mixer].choice.getText();
             if (shownHP >= 3)
@@ -1615,8 +1701,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             "Each row sends one source to eight destinations. Center a dial to remove that connection.",
             "Choose a source and target, then turn Amount. Select Env mix or LFO mix to use the blend controls.",
             "FX at the top bypasses the whole rack. Choose Seconds in Delay Sync to set time manually.",
-            "Turn right for more on harder or higher notes. Turn left to reverse. Double-click to clear a "
-            "mapping.",
+            "Positive sustain raises the held level. Positive attack, decay and release lengthen those stages. "
+            "Double-click a mapping to reset.",
             "Pair uses two of 12 voices per key. Select a D filter on Sound to use the Cascade circuit. Adjust "
             "velocity and aftertouch on Expression.",
             "Pre and Bite feed the main filter. Post follows it. Feedback works with every mixer. Start with a "
@@ -1624,12 +1710,12 @@ struct Editor : AudioProcessorEditor, private Timer {
             "Loading an FX preset activates its engine and the FX rack. Free sync uses the time dial. Echo feeds "
             "reverb.",
             "Double-click a sound to load it. Save creates a user copy. Open file loads a portable .ember "
-            "preset.",
-            "Meters show MIDI input. Links show additional routes. For more destinations use Advanced "
-            "> Matrix."};
+            "preset."};
+        auto help = page == expressionPage ? expressionHelp(hoverParam) : String();
         if (page)
             text(
-                page == 5 && !enabled(Bypass)
+                help.isNotEmpty() ? help
+                : page == 5 && !enabled(Bypass)
                     ? "FX rack is off. Click FX OFF above or turn on an effect to hear the rack."
                 : page == 9 && !value(EchoEngine + spacePage)
                     ? "Classic is selected. Use Effects for Classic controls or select a Soundings II engine here."

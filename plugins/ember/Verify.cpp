@@ -66,15 +66,23 @@ int main() {
         output.truncate();
         PNGImageFormat().writeImageToStream(image, output);
     };
-    for (int j : {0, 1, 2, 3, 4, 5, 6, 7, 11}) {
+    for (int j : {0, 1, 2, 3, 4, 5, 6, 7}) {
         if (ed.tabs[j].isVisible())
             ed.tabs[j].onClick();
         else
             ed.advanced.setSelectedId(j, sendNotificationSync);
         CHECK(ed.page == j);
-        if (j == 11) {
-            CHECK(ed.controls[Vel].knob.isVisible() && ed.controls[Touch].knob.isVisible());
-            CHECK(ed.controls[PressureCut].knob.isVisible() && ed.controls[WheelVib].knob.isVisible());
+        if (j == 6) {
+            CHECK(ed.controls[Touch].knob.isVisible());
+            for (int k = 0; k < 14; ++k) {
+                auto &v = ed.controls[VelocityMap + k].knob;
+                auto &key = ed.controls[KeyMap + k].knob;
+                CHECK(v.isVisible() && key.isVisible() && v.getY() == key.getY());
+                CHECK(v.getX() + 533 == key.getX());
+            }
+            for (int id : {Vel, FilterVel, FilterKey, AddDepth, Bend, Vib}) {
+                CHECK(ed.controls[id].knob.isVisible());
+            }
             MidiBuffer events;
             events.addEvent(MidiMessage::noteOn(1, 60, (uint8)103), 0);
             events.addEvent(MidiMessage::channelPressureChange(1, 72), 2);
@@ -86,7 +94,7 @@ int main() {
             synth.reset();
         }
         snap("Panel" + String(j) + ".png");
-        if (j == 11)
+        if (j == 6)
             synth.prepareToPlay(48000, 512);
         for (int i = 0; i < Count; i++) {
             auto &c = ed.controls[i];
@@ -94,7 +102,11 @@ int main() {
         }
     }
     ed.use(0);
-    ed.tabs[11].onClick();
+    ed.tabs[6].onClick();
+    ed.controls[VelocityMap + 8].knob.setValue(.25, sendNotificationSync);
+    ed.controls[VelocityMap + 1].knob.setValue(.2, sendNotificationSync);
+    CHECK(std::abs(ed.value(VelocityMap + 8) - .25f) < .001f && std::abs(ed.value(VelocityMap + 1) - .2f) < .001f);
+    snap("Dynamics.png");
     CHECK(ed.routes[2].isVisible() && ed.routes[2].getButtonText().contains("Cutoff"));
     ed.routes[2].onClick();
     CHECK(ed.page == 4 && !ed.routes[2].isVisible());
@@ -121,7 +133,7 @@ int main() {
             ed.change(StyleA + j, b ? b - 1 : 0);
             ed.change(Type1 + j, b ? b - 1 : 0);
         }
-        for (int page = 0; page < 3; page++) {
+        for (int page : {0, 1, 2, 6}) {
             ed.tabs[page].onClick();
             if (page == 0 && b == 2) {
                 auto &noise = ed.controls[Noise].knob;

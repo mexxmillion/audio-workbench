@@ -1,14 +1,19 @@
-# Ember 1.10.0
+# Ember 1.10.1
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
 ## Playing Ember
 
-Six panel keys open Sound, Expression, Analog, Arp & LFO, Effects and Presets. The Advanced menu holds Voice details, Signal & HPF, Modulation, Matrix, MIDI maps and Space FX.
+Six panel keys open Sound, Expression, Analog, Arp & LFO, Effects and Presets. The Advanced menu holds Voice details, Signal & HPF, Modulation, Matrix and Space FX.
 
-On **Expression**, strike a key and watch the velocity meter. Turn Amp level up for more difference between soft and hard notes. Cutoff is bipolar around velocity 64. Filter env changes the envelope depth on softer notes. Press into a held key to test **channel aftertouch**. Set Vibrato, Cutoff or Amp level in that row. The wheel has separate Vibrato and Cutoff depths. LFO 1 is shared with other routes. Dragging a vibrato depth enables it.
+**Expression** groups the mappings by source. Note Velocity is on the left and Key Position is on the right. Each has six destinations and independent Attack, Decay, Sustain and Release depths for both the amp and filter. Hover over a knob for a description. Sound sets the base envelope. Expression adjusts how each note changes it.
 
-Meters display the last note velocity, channel pressure and CC 1 on a 0–127 scale. Links beneath them open additional active matrix assignments and the analog amp envelope plus wheel path. These depths add together. Use Advanced → MIDI maps for per-stage velocity and key tracking.
+- For harder notes that stay louder and brighter, try velocity → Amp Env Sustain at +25% and Cutoff at +20%. Positive Release extends the tail after you let go. Leave headroom in the base sustain.
+- Amp Sensitivity reduces level on soft strikes. Level Trim is bipolar around velocity 64. Env Depth scales the filter envelope with velocity. Env Speed makes the filter envelope faster on higher keys. J and P controls appear with the corresponding modules.
+- Aftertouch uses channel pressure. Base Vib sets continuous vibrato. The wheel and aftertouch can each add more. Env + Wheel sends the sum of the amp envelope and wheel to cutoff. The wheel-only Cutoff control is independent.
+- Meters show velocity, pressure and CC 1. Active matrix routes have links beside their source. These add to the dedicated depths.
+
+Use Presets → Open File for the optional Solar Brass - Touch preset in the Presets folder. It starts with Solar Brass and applies the displayed MIDI and analog settings from the reference screenshots.
 
 On **Analog**, adjust voice pairing, VCO spread, pitch wander, phase reset, drift, tolerance and stereo position. Filter circuit controls apply to the D Series.
 
@@ -75,8 +80,7 @@ The patch follows the edited screenshots of HS Strahlemann. Only the first saw i
 
 - Pair allocates two cards per note from a pool of twelve. Pair tune sets the offset on each side of center. Pair pan controls stereo separation. VCO spread scales fixed oscillator offsets across eight repeating calibration patterns. Pitch wander adds slow independent drift. Phase reset at 100% starts each fresh oscillator at zero.
 - Select D Series on Sound and Cascade on Analog for the four-stage filter. Slope selects the second or fourth stage. Roughness pushes the stages into saturation. Tolerance also affects oscillator pitch and envelope timing.
-- Env velocity scales the filter envelope. Env key shortens its stages at higher pitches. AT vibrato needs LFO 1 enabled.
-- Lag depth sends the squared filter envelope through a smoothing stage to cutoff. For a rounder onset try 25 ms. Add depth sends the sum of amp envelope and wheel to cutoff. These paths are independent of the regular Env amount dial. Filter env to amp reduces the attack level when negative.
+- Lag depth sends the squared filter envelope through a smoothing stage to cutoff. For a rounder onset try 25 ms. Env + Wheel on Expression sends the sum of amp envelope and wheel to cutoff. These paths are independent of the regular Env amount dial. Filter env to amp reduces the attack level when negative.
 
 Build the source in a local temporary directory with JUCE 8.0.6. SolarTest.cpp emits the eight-second stereo float32 demonstration at 48 kHz on stdout. Compile with clang++ -std=c++17 -O3. Verify.cpp checks the editor and preset state. Run verify.py from Source after a Release build in Source/build with Unix Makefiles.
 
@@ -86,7 +90,7 @@ An original 12-voice instrument for Apple Silicon, with a mono legato mode. The 
 
 Drag a knob or fader for a live value popup. It stays visible for about 0.65 seconds after release. Amp and filter ADSR readouts use one decimal place in milliseconds, seconds or percent. The engine retains full precision.
 
-Open Advanced → MIDI maps to assign note velocity and key position independently to level, cutoff, resonance, drive, pulse width, pan and every stage of both envelopes. The upper half follows playing strength, centered on velocity 64. The lower half follows pitch, centered on MIDI note 60 and reaching full depth two octaves above or below. A clockwise setting increases the destination on harder or higher notes and reduces it on softer or lower notes. Positive time mappings lengthen that envelope stage. Double-click to clear one mapping.
+Open Expression to assign note velocity and key position independently to level, cutoff, resonance, drive, pulse width, pan and every stage of both envelopes. The left side follows playing strength, centered on velocity 64. The right side follows pitch, centered on MIDI note 60 and reaching full depth two octaves above or below. A clockwise setting increases the destination on harder or higher notes and reduces it on softer or lower notes. Positive time mappings lengthen that envelope stage. Double-click to clear one mapping.
 
 Try Copper Keys with velocity to cutoff at +25% and key position to amp release at −20%. Play gently, then firmly, then compare low and high notes. Existing velocity, tracking and matrix settings still apply. The 28 new depths start at zero in every factory patch and imported older sessions.
 
