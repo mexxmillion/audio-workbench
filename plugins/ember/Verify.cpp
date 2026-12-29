@@ -8,7 +8,8 @@ int main() {
     ScopedJuceInitialiser_GUI init;
     Instrument synth;
     synth.prepareToPlay(48000, 512);
-    Editor ed(synth);
+    auto folder = File::getCurrentWorkingDirectory().getChildFile("preset-test-" + Uuid().toString());
+    Editor ed(synth, folder);
     ed.use(12);
     CHECK(ed.value(StackMode) && ed.value(Cascade));
     MemoryBlock solar;
@@ -132,6 +133,68 @@ int main() {
         record();
         snap(kind ? "Hall.png" : "Tide.png");
     }
+    ed.tabs[10].onClick();
+    auto &bank = ed.browser;
+    CHECK(bank.rows.size() == presetCount);
+    bank.filters[5].onClick();
+    CHECK(bank.rows.size() == 2);
+    ed.next.onClick();
+    CHECK(synth.patch == 5);
+    ed.next.onClick();
+    CHECK(synth.patch == 12);
+    ed.use(14);
+    bank.query.setText("solar", false);
+    bank.rebuild();
+    CHECK(bank.rows.size() == 1);
+    bank.query.setText("", false);
+    bank.filters[0].onClick();
+    bank.selectCurrent();
+    snap("Presets.png");
+    ed.tabs[9].onClick();
+    ed.recallSpace(12);
+    ed.tabs[10].onClick();
+    bank.title.setText("Warm Test", false);
+    bank.tag.setSelectedId(2, dontSendNotification);
+    auto saved = bank.snapshot();
+    bank.save.onClick();
+    ed.timerCallback();
+    CHECK(bank.rows.size() == 1 && bank.library.size() == presetCount + 1 && synth.patch == -1 &&
+          bank.status.getText().startsWith("Saved"));
+    auto file = bank.library.back().file;
+    CHECK(file.existsAsFile());
+    MemoryBlock savedProject;
+    synth.getStateInformation(savedProject);
+    ed.use(9);
+    ed.undo.onClick();
+    CHECK(synth.identity().first == "Warm Test");
+    ed.use(1);
+    bank.loadFile(file);
+    CHECK(synth.identity().first == "Warm Test");
+    ed.change(Cut, 1337);
+    bank.save.onClick();
+    CHECK(bank.confirm == file);
+    SoundEntry previous;
+    CHECK(bank.read(file, previous) && previous.data[Cut] == saved[Cut]);
+    bank.save.onClick();
+    CHECK(bank.read(file, previous) && std::abs(previous.data[Cut] - 1337) < .1);
+    {
+        Instrument fresh;
+        Editor reopened(fresh, folder);
+        reopened.browser.loadEntry(presetCount);
+        CHECK(fresh.identity().first == "Warm Test" && std::abs(reopened.value(Cut) - 1337) < .1);
+        auto damaged = folder.getChildFile("invalid.ember");
+        damaged.replaceWithText("{broken");
+        reopened.browser.loadFile(damaged);
+        CHECK(std::abs(reopened.value(Cut) - 1337) < .1);
+        CHECK(file.deleteFile());
+        fresh.setStateInformation(savedProject.getData(), int(savedProject.getSize()));
+        CHECK(fresh.identity().second == "Keys" && fresh.identity().first == "Warm Test");
+        for (int i = 0; i < Count; i++)
+            CHECK(std::abs(reopened.value(i) - saved[i]) < .002f);
+    }
+    CHECK(folder.deleteRecursively());
+    fprintf(stderr, "Preset search, save, overwrite, file recall, invalid file and project recall passed.\n");
+    ed.use(14);
     MemoryBlock space;
     synth.getStateInformation(space);
     ed.use(9);

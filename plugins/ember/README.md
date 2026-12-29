@@ -1,8 +1,16 @@
-# Ember 1.7
+# Ember 1.8
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
-## Play the new patches
+## Presets
+
+On Presets, search by name or category and choose All banks, Factory or User. Single-click a row to select it, then press Return or Load. Double-click loads immediately. The green dot marks the current sound. The header arrows step through filtered results here and the entire library on other tabs. Loading replaces current edits.
+
+Save the current sound by entering a name, choosing a category and clicking Save preset. Factory sounds stay unchanged. Saving an existing user name in the same category requires a second click on Replace preset. A different name or category creates another copy.
+
+The library uses ~/Music/Ember/Presets across plugin formats and standalone. Show folder opens it for sharing .ember files. Use Open file to load a file from elsewhere and Save preset to keep a local copy. Refresh rescans the folder. DAW project state embeds the settings, name and category independently of the file. The preset includes synth, routing and FX parameters. It excludes live MIDI notes and effect tails.
+
+## Play the 1.7 patches
 
 - **Glass Current** pairs a digital saw stack and phase warp through the Tube mixer and a pre-filter high-pass.
 - **Copper Fold** combines analog waveforms, the Fold mixer and an envelope-driven Bite high-pass.

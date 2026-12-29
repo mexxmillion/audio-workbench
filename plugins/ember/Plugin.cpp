@@ -129,20 +129,35 @@ struct Instrument : AudioProcessor {
     MidiKeyboardState keys;
     std::atomic<float> *values[Count];
     std::atomic<int> patch{0};
+    std::atomic<unsigned> generation{1};
+    CriticalSection metadata;
+    String userName, userCategory;
+    void identify(int n, String name = {}, String category = {}) {
+        ScopedLock guard(metadata);
+        userName = name;
+        userCategory = category;
+        patch = n;
+        ++generation;
+    }
+    std::pair<String, String> identity() {
+        ScopedLock guard(metadata);
+        return patch < 0 ? std::make_pair(userName, userCategory)
+                         : std::make_pair(String(names[patch.load()]), String());
+    }
     std::atomic<bool> resetNotes{false};
     Instrument() : AudioProcessor(BusesProperties().withOutput("Stereo", AudioChannelSet::stereo(), true)) {
         for (int i = 0; i < Count; i++)
             values[i] = state.getRawParameterValue(idFor(i));
     }
     void load(int n) { applyPatch(n, preset(n)); }
-    void applyPatch(int n, const Patch &data) {
+    void applyPatch(int n, const Patch &data, String name = {}, String category = {}) {
         for (int i = 0; i < Count; i++) {
             auto *param = state.getParameter(idFor(i));
             param->beginChangeGesture();
             param->setValueNotifyingHost(param->convertTo0to1(data[i]));
             param->endChangeGesture();
         }
-        patch = n;
+        identify(n, name, category);
         resetNotes = true;
     }
     const String getName() const override { return "Ember"; }
@@ -219,7 +234,12 @@ struct Instrument : AudioProcessor {
     }
     void getStateInformation(MemoryBlock &b) override {
         auto tree = state.copyState();
-        tree.setProperty("preset", patch.load(), nullptr);
+        {
+            ScopedLock guard(metadata);
+            tree.setProperty("preset", patch.load(), nullptr);
+            tree.setProperty("soundName", userName, nullptr);
+            tree.setProperty("soundCategory", userCategory, nullptr);
+        }
         if (auto xml = tree.createXml())
             copyXmlToBinary(*xml, b);
     }
@@ -227,7 +247,7 @@ struct Instrument : AudioProcessor {
         if (auto xml = getXmlFromBinary(d, n))
             if (xml->hasTagName("Ember")) {
                 auto tree = ValueTree::fromXml(*xml);
-                patch = jlimit(0, presetCount - 1, int(tree.getProperty("preset", 0)));
+                int restored = jlimit(-1, presetCount - 1, int(tree.getProperty("preset", 0)));
                 if (!tree.getChildWithProperty("id", idFor(OnA)).isValid()) {
                     for (int i = OnA; i < Count; i++) {
                         ValueTree node("PARAM");
@@ -275,6 +295,8 @@ struct Instrument : AudioProcessor {
                     }
                 }
                 state.replaceState(tree);
+                identify(restored, tree.getProperty("soundName", "User sound").toString(),
+                         tree.getProperty("soundCategory", "Other").toString());
                 resetNotes = true;
             }
     }
@@ -348,6 +370,7 @@ struct Skin : Hardware {
         return Font(FontOptions(h < 29 ? 13.f : 14.5f, Font::bold));
     }
 };
+#include "Presets.h"
 struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
     Skin skin, blue{1}, walnut{2}, orange{3}, neutral{4};
@@ -355,8 +378,47 @@ struct Editor : AudioProcessorEditor, private Timer {
     int circuit = -1;
     MidiKeyboardComponent keyboard;
     ComboBox menu, spaceSelect, program;
+    PresetBrowser browser;
+    unsigned shownGeneration = 0;
+    std::pair<String, String> oldIdentity;
+    void updateIdentity() {
+        shownGeneration = synth.generation.load();
+        auto info = synth.identity();
+        int i = browser.currentIndex();
+        menu.setTextWhenNothingSelected(info.first);
+        menu.setSelectedId(i + 1, dontSendNotification);
+        if (i >= 0)
+            info.second = browser.library[i].category;
+        browser.updateFields(info.first, info.second);
+        browser.selectCurrent();
+        browser.repaint();
+    }
+    void fillMenu() {
+        menu.clear(dontSendNotification);
+        for (int i = 0; i < int(browser.library.size()); i++) {
+            if (i == presetCount)
+                menu.addSectionHeading("User presets");
+            auto &item = browser.library[i];
+            menu.addItem(item.factory < 0 ? item.name + "  /  " + item.category : item.name, i + 1);
+        }
+        int index = browser.currentIndex();
+        menu.setSelectedId(index + 1, dontSendNotification);
+    }
+    void stepPreset(int direction) {
+        if (page == 10) {
+            int count = int(browser.rows.size());
+            if (count == 0)
+                return;
+            int selected = browser.list.getSelectedRow();
+            browser.loadRow(selected < 0 ? (direction > 0 ? 0 : count - 1)
+                                         : (selected + count + direction) % count);
+            return;
+        }
+        int n = int(browser.library.size()), i = browser.currentIndex();
+        browser.loadEntry(i < 0 ? (direction > 0 ? 0 : n - 1) : (i + n + direction) % n);
+    }
     int spacePage = 0, shownHP = -1, fxChoice = -1;
-    TextButton tabs[10], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
+    TextButton tabs[11], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
     struct Control {
         Label label;
         Slider knob;
@@ -437,6 +499,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 for (int i = 0; i < Count; i++)
                     backup[i] = value(i);
                 oldIndex = synth.patch;
+                oldIdentity = synth.identity();
                 undo.setEnabled(true);
             }
             page = 0;
@@ -469,8 +532,9 @@ struct Editor : AudioProcessorEditor, private Timer {
         timerCallback();
         repaint();
     }
-    Editor(Instrument &s)
-        : AudioProcessorEditor(s), synth(s), keyboard(s.keys, MidiKeyboardComponent::horizontalKeyboard) {
+    Editor(Instrument &s, File folder = PresetBrowser::location())
+        : AudioProcessorEditor(s), synth(s), keyboard(s.keys, MidiKeyboardComponent::horizontalKeyboard),
+          browser(s, folder) {
         setLookAndFeel(&skin);
         addChildComponent(spaceSelect);
         addChildComponent(program);
@@ -487,23 +551,38 @@ struct Editor : AudioProcessorEditor, private Timer {
         };
         program.onChange = [this] { recallSpace(program.getSelectedId() - 1); };
         addAndMakeVisible(menu);
-        for (int i = 0; i < presetCount; i++)
-            menu.addItem(names[i], i + 1);
+        addChildComponent(browser);
+        browser.changed = [this] {
+            fillMenu();
+            if (shownGeneration != synth.generation.load())
+                updateIdentity();
+        };
+        browser.recalled = [this](const SoundEntry &item) {
+            undo.setEnabled(false);
+            synth.applyPatch(item.factory, item.data, item.factory < 0 ? item.name : String(),
+                             item.factory < 0 ? item.category : String());
+            timerCallback();
+            repaint();
+        };
+        fillMenu();
         menu.setColour(ComboBox::textColourId, copper);
         menu.setJustificationType(Justification::centred);
-        menu.setSelectedId(s.patch + 1, dontSendNotification);
         menu.onChange = [this] {
-            if (menu.getSelectedId() > 0)
-                use(menu.getSelectedId() - 1);
+            int i = menu.getSelectedId() - 1;
+            if (i >= 0)
+                browser.loadEntry(i);
+            menu.setSelectedId(browser.currentIndex() + 1, dontSendNotification);
         };
-        const char *titles[] = {"SOUND",   "VOICE", "ARP & LFO", "MODULATION", "MATRIX",
-                                "EFFECTS", "MIDI",  "ANALOG",    "SIGNAL",     "SPACE"};
-        for (int j = 0; j < 10; j++) {
+        const char *titles[] = {"SOUND", "VOICE",  "ARP & LFO", "MODULATION", "MATRIX", "EFFECTS",
+                                "MIDI",  "ANALOG", "SIGNAL",    "SPACE",      "PRESETS"};
+        for (int j = 0; j < 11; j++) {
             auto &t = tabs[j];
             addAndMakeVisible(t);
             t.setButtonText(titles[j]);
             t.onClick = [this, j] {
                 page = j;
+                if (j == 10)
+                    browser.scan();
                 resized();
                 timerCallback();
                 repaint();
@@ -512,12 +591,12 @@ struct Editor : AudioProcessorEditor, private Timer {
         for (auto *b : {&stop, &prev, &next, &init, &undo})
             addAndMakeVisible(b);
         stop.onClick = [this] { synth.resetNotes = true; };
-        prev.onClick = [this] { use((synth.patch + presetCount - 1) % presetCount); };
-        next.onClick = [this] { use((synth.patch + 1) % presetCount); };
+        prev.onClick = [this] { stepPreset(-1); };
+        next.onClick = [this] { stepPreset(1); };
         init.onClick = [this] { use(9); };
         undo.setEnabled(false);
         undo.onClick = [this] {
-            synth.applyPatch(oldIndex, backup);
+            synth.applyPatch(oldIndex, backup, oldIdentity.first, oldIdentity.second);
             undo.setEnabled(false);
             timerCallback();
             repaint();
@@ -630,8 +709,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             resized();
             repaint();
         }
-        if (menu.getSelectedId() != synth.patch + 1)
-            menu.setSelectedId(synth.patch + 1, dontSendNotification);
+        if (shownGeneration != synth.generation.load())
+            updateIdentity();
         for (int i = 0; i < Count; i++) {
             auto &c = controls[i];
             if (c.button.isVisible()) {
@@ -780,10 +859,12 @@ struct Editor : AudioProcessorEditor, private Timer {
         power(Bypass, 754, 15, 84, 35);
         stop.setBounds(850, 15, 62, 35);
         put(Gain, 998, 1, 76, 64, "-");
-        for (int j = 0; j < 10; j++) {
-            tabs[j].setBounds(23 + j * 106, 69, 102, 34);
+        for (int j = 0; j < 11; j++) {
+            tabs[j].setBounds(23 + j * 96, 69, 93, 34);
             tabs[j].setToggleState(page == j, dontSendNotification);
         }
+        browser.setBounds(21, 113, 1058, 480);
+        browser.setVisible(page == 10);
         keyboard.setBounds(21, 627, 1058, 76);
         fxChoice = int(value(EchoEngine) + 2 * value(VerbEngine));
         shownBank = bankIndex();
@@ -1325,7 +1406,9 @@ struct Editor : AudioProcessorEditor, private Timer {
             "Pre and Bite feed the main filter. Post follows it. Feedback works with every mixer. Start with a "
             "low return.",
             "Loading an FX preset activates its engine and the FX rack. Free sync uses the time dial. Echo feeds "
-            "reverb."};
+            "reverb.",
+            "Double-click a sound to load it. Save creates a user copy. Open file loads a portable .ember "
+            "preset."};
         text(page == 5 && !enabled(Bypass)
                  ? "FX rack is off. Click FX OFF above or turn on an effect to hear the rack."
              : page == 9 && !value(EchoEngine + spacePage)
