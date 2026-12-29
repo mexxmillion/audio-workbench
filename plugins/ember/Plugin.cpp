@@ -8,6 +8,8 @@ static String idFor(int i) {
     return "ember" + String(i);
 }
 static String labelFor(int i) {
+    if (i >= AuxDirect)
+        return String(i >= ThirdDirect ? "LFO 3 to " : "Env 3 to ") + specs[i].name;
     if (i >= PitchDepth)
         return specs[i].name;
     return (i == TideTime || i == TideFeedback ? String("Tide ")
@@ -21,10 +23,25 @@ static String labelFor(int i) {
                                                : String()) +
            specs[i].name;
 }
+static bool steppedDial(int i) {
+    return i == Arp || i == Rate || i == Clock1 || i == Clock2 || i == Clock3;
+}
 static String formatted(int i, float v) {
+    if (steppedDial(i))
+        return StringArray::fromTokens(specs[i].options, "|", "")[roundToInt(v)];
+    if (i >= AuxDirect)
+        return formatted(Direct + (i - AuxDirect) % 8, v);
+    if (i == Rate3)
+        return String(v, 2) + " Hz";
+    if (i == Phase3)
+        return String(v * 360, 0) + " deg";
+    if (i == Fade3)
+        return formatted(Delay1, v);
+    if (i == AuxRelease && v == 0)
+        return "AD";
     if (i == PitchEnv)
         return String(v, 2) + " st";
-    if (i == PitchAttack || i == PitchDecay)
+    if (i == AuxRelease || i == PitchAttack || i == PitchDecay)
         return String(v, v < 10 ? 1 : 0) + " ms";
     if (i == PitchCurve)
         return std::abs(v) < .005f ? "Linear" : String(v * 100, 0) + "%";
@@ -121,7 +138,8 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= PitchEnv        ? 10
+        ParameterID id(idFor(i), i >= AuxSustain      ? 11
+                                 : i >= PitchEnv      ? 10
                                  : i >= DirtModel     ? 9
                                  : i >= MixPitch      ? 8
                                  : i >= VelocityPitch ? 7
@@ -140,10 +158,10 @@ static State::ParameterLayout layout() {
                 r = NormalisableRange<float>(
                     s.lo, s.hi, [](float a, float b, float x) { return a * std::pow(b / a, x); },
                     [](float a, float b, float x) { return std::log(x / a) / std::log(b / a); });
-            if (i == PitchAttack || i == DirtHP || i == Glide || i == Speed || i == Spin)
+            if (i == AuxRelease || i == PitchAttack || i == DirtHP || i == Glide || i == Speed || i == Spin)
                 r.skew = .45f;
             if ((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth || i == PitchEnv ||
-                (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
+                (i >= AuxDirect && (i - AuxDirect) % 8 < 3) || (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
                 r.skew = .44f;
                 r.symmetricSkew = true;
             }
@@ -314,6 +332,8 @@ struct Instrument : AudioProcessor {
         if (auto xml = getXmlFromBinary(d, n))
             if (xml->hasTagName("Ember")) {
                 auto tree = ValueTree::fromXml(*xml);
+                const bool oldContour = tree.getChildWithProperty("id", idFor(PitchEnv)).isValid() &&
+                                        !tree.getChildWithProperty("id", idFor(AuxSustain)).isValid();
                 int restored = jlimit(-1, presetCount - 1, int(tree.getProperty("preset", 0)));
                 if (!tree.getChildWithProperty("id", idFor(OnA)).isValid()) {
                     for (int i = OnA; i < Count; i++) {
@@ -368,6 +388,10 @@ struct Instrument : AudioProcessor {
                         node.setProperty("value", specs[i].init, nullptr);
                         tree.addChild(node, -1, nullptr);
                     }
+                if (oldContour) {
+                    tree.getChildWithProperty("id", idFor(PitchCRoute)).setProperty("value", 5.f, nullptr);
+                    tree.getChildWithProperty("id", idFor(AuxRelease)).setProperty("value", 0.f, nullptr);
+                }
                 state.replaceState(tree);
                 identify(restored, tree.getProperty("soundName", "User sound").toString(),
                          tree.getProperty("soundCategory", "Other").toString());
@@ -438,8 +462,33 @@ struct Skin : Hardware {
             g.drawFittedText(b.getButtonText() + "  ›", area, Justification::centredLeft, 1);
             return;
         }
+        if (b.getProperties().contains("wave")) {
+            int wave = int(b.getProperties()["wave"]);
+            Path symbol;
+            float cx = area.getCentreX(), cy = area.getCentreY() + 2;
+            if (wave == 4) {
+                symbol.startNewSubPath(cx - 8, cy + 2);
+                for (int k = 0; k < 4; ++k) {
+                    float x = cx - 8 + 4 * k;
+                    symbol.lineTo(x, cy + (k == 0 ? 2 : k == 1 ? -4 : k == 2 ? 4 : -1));
+                    symbol.lineTo(x + 4, symbol.getCurrentPosition().y);
+                }
+            } else {
+                for (int k = 0; k <= 48; ++k) {
+                    float phase = k / 48.f;
+                    float y = cy - 4.5f * modulationWave(wave, phase, 0);
+                    if (k)
+                        symbol.lineTo(cx - 8 + 16 * phase, y);
+                    else
+                        symbol.startNewSubPath(cx - 8, y);
+                }
+            }
+            g.setColour(b.getToggleState() ? phosphor : cream);
+            g.strokePath(symbol, PathStrokeType(1.25f));
+            return;
+        }
         if (key || rocker || b.getProperties().contains("deck")) {
-            g.setFont(key ? silk(10.7f, .055f) : silk(10.4f, .04f));
+            g.setFont(key ? silk(10.4f, .055f) : silk(10.2f, .025f));
             g.setColour(!b.isEnabled() ? cream.withAlpha(.48f) : key && b.getToggleState() ? copper : cream);
             g.drawFittedText(b.getButtonText().toUpperCase(), area.translated(0, key || rocker ? 2 : 0),
                              Justification::centred, 1);
@@ -543,6 +592,10 @@ struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
     StereoDisplay stereo{synth.outputPeaks};
     LfoDisplay lfoDisplay{synth.lfoHistory};
+    LfoDisplay scopes[4]{
+        {synth.lfoHistory, 0}, {synth.lfoHistory, 1}, {synth.lfoHistory, 2}, {synth.lfoHistory, 3}};
+    int pitchSlot = 0;
+    bool extraPitch = false, synced3 = false;
     Image metal = ImageCache::getFromMemory(BinaryData::Metal_png, BinaryData::Metal_pngSize);
     String programCaption;
     PerformanceWheel pitchWheel{true, synth.pendingBend}, modWheel{false, synth.pendingMod};
@@ -556,6 +609,8 @@ struct Editor : AudioProcessorEditor, private Timer {
     std::pair<String, String> oldIdentity;
     void updateIdentity() {
         shownGeneration = synth.generation.load();
+        pitchSlot = value(PitchEnv) ? 2 : value(PitchDepth) ? 1 : 0;
+        resized();
         auto info = synth.identity();
         int i = browser.currentIndex();
         menu.setTextWhenNothingSelected(info.first);
@@ -597,7 +652,12 @@ struct Editor : AudioProcessorEditor, private Timer {
     Image panel = ImageFileFormat::loadFrom(BinaryData::Panel_png, BinaryData::Panel_pngSize);
     static constexpr int expressionPage = 6;
     static constexpr int panelOrder[] = {0, 1, 8, 7, expressionPage, 2, 3, 4, 5, 9, 10};
-    static bool voiceKey(int i) { return i == Mode || i == NotePriority || i == MonoTrigger || i == GlideMode; }
+    static bool responseKeys(int i) {
+        return i == LReset1 || i == LReset2 || i == Reset3 || i == Type1 || i == Type2 || i == Wave3;
+    }
+    static bool voiceKey(int i) {
+        return i == Sync || i == Latch || i == Mode || i == NotePriority || i == MonoTrigger || i == GlideMode;
+    }
     int meters[3]{};
     int hoverParam = -1;
     String expressionHelp(int i) const {
@@ -669,7 +729,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             return {};
         }
     }
-    TextButton scoop{"SCOOP  -2 st"}, maps{"Velocity & key response"}, lfoLink{"Vibrato settings"};
+    TextButton pitchSelect, maps{"Velocity & key response"}, lfoLink{"Vibrato settings"};
     static Point<int> meterOrigin(int k) {
         return k == 0 ? Point<int>(353, 127) : Point<int>(34 + 533 * (k - 1), 516);
     }
@@ -687,6 +747,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         Slider knob;
         ComboBox choice;
         TextButton button;
+        OwnedArray<TextButton> otherKeys;
+        TextButton &key(int k) { return k == 0 ? button : *otherKeys[k - 1]; }
         std::unique_ptr<State::SliderAttachment> sa;
         std::unique_ptr<State::ComboBoxAttachment> ca;
         int gate = -1;
@@ -869,13 +931,15 @@ struct Editor : AudioProcessorEditor, private Timer {
             key->getProperties().set("route", true);
             key->setMouseCursor(MouseCursor::PointingHandCursor);
         }
-        addChildComponent(scoop);
-        scoop.getProperties().set("deck", true);
-        scoop.onClick = [this] {
-            change(PitchAttack, 0);
-            change(PitchDecay, 100);
-            change(PitchCurve, 0);
-            change(PitchEnv, -2);
+        for (auto &scope : scopes)
+            addChildComponent(scope);
+        addChildComponent(pitchSelect);
+        pitchSelect.getProperties().set("route", true);
+        pitchSelect.setTooltip("Cycle pitch routes 1, 2 and 3. Active routes add together.");
+        pitchSelect.onClick = [this] {
+            pitchSlot = (pitchSlot + 1) % 3;
+            resized();
+            repaint();
         };
         maps.onClick = [this] { tabs[expressionPage].onClick(); };
         lfoLink.onClick = [this] { tabs[2].onClick(); };
@@ -913,7 +977,25 @@ struct Editor : AudioProcessorEditor, private Timer {
             c.label.setJustificationType(Justification::centred);
             c.label.setColour(Label::textColourId, cream);
             c.label.setFont(dialCaption());
-            if (voiceKey(i)) {
+            if (responseKeys(i)) {
+                auto options = StringArray::fromTokens(spec.options, "|", "");
+                for (int k = 0; k < options.size(); ++k) {
+                    if (k)
+                        c.otherKeys.add(new TextButton());
+                    auto &button = c.key(k);
+                    addChildComponent(button);
+                    button.setTitle(labelFor(i) + " " + options[k]);
+                    button.setTooltip(options[k]);
+                    button.getProperties().set("rocker", true);
+                    if (i == Wave3)
+                        button.getProperties().set("wave", k);
+                    button.setButtonText(options[k]);
+                    button.onClick = [this, i, k] {
+                        change(i, k);
+                        timerCallback();
+                    };
+                }
+            } else if (voiceKey(i)) {
                 addChildComponent(c.button);
                 c.button.setTitle(labelFor(i));
                 c.button.getProperties().set("rocker", true);
@@ -926,7 +1008,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 c.button.onClick = [this, i] { flip(i); };
                 c.button.setTitle(labelFor(i));
                 c.button.getProperties().set("rocker", true);
-            } else if (spec.options) {
+            } else if (spec.options && !steppedDial(i)) {
                 addChildComponent(c.choice);
                 c.choice.addItemList(StringArray::fromTokens(spec.options, "|", ""), 1);
                 if (i == Bank || i == Mixer) {
@@ -957,6 +1039,11 @@ struct Editor : AudioProcessorEditor, private Timer {
                 c.knob.setColour(Slider::rotarySliderFillColourId,
                                  (i >= Direct && i < OnA) || i >= KeyMap ? sage : copper);
                 c.sa = std::make_unique<State::SliderAttachment>(s.state, idFor(i), c.knob);
+                if (steppedDial(i)) {
+                    c.knob.getProperties().set("detents", true);
+                    c.knob.textFromValueFunction = [i](double v) { return formatted(i, float(v)); };
+                    c.knob.updateText();
+                }
                 if (i == Gain) {
                     c.knob.textFromValueFunction = [](double v) { return "OUT " + String(v, 1) + "dB"; };
                     c.knob.updateText();
@@ -980,12 +1067,12 @@ struct Editor : AudioProcessorEditor, private Timer {
                             enableDirt();
                         moving = i;
                         readout(i);
-                        if (((i == PitchDepth && !value(PitchSource)) || i == WheelVib || i == Touch ||
-                             i == Vib) &&
-                            !enabled(OnL1))
+                        if ((i == WheelVib || i == Touch || i == Vib) && !enabled(OnL1))
                             change(OnL1, 1);
-                        if (i >= MixPitch && i <= MixPan) {
-                            int source = int(value(PitchRoute + i - MixPitch));
+                        if ((i >= MixPitch && i <= MixPan) || i == PitchEnv || i == PitchDepth) {
+                            int source = i == PitchDepth
+                                             ? secondPitchSource(int(value(PitchSource)))
+                                             : int(value(i == PitchEnv ? PitchCRoute : PitchRoute + i - MixPitch));
                             if (!source && !enabled(OnL1) && !enabled(OnL2))
                                 change(OnL1, 1);
                             if ((source == 1 || source == 2) && !enabled(OnL1 + source - 1))
@@ -1001,10 +1088,10 @@ struct Editor : AudioProcessorEditor, private Timer {
                             change(i == L1 ? OnL1 : OnL2, 1);
                         if (i == DigMod && !enabled(OnL2))
                             change(OnL2, 1);
-                        if (i >= Direct && i < OnA) {
+                        if ((i >= Direct && i < OnA) || i >= AuxDirect) {
                             if (!enabled(OnDirect))
                                 change(OnDirect, 1);
-                            if (i >= Direct + 16 && !enabled(OnL1 + (i - Direct - 16) / 8))
+                            if (i >= Direct + 16 && i < OnA && !enabled(OnL1 + (i - Direct - 16) / 8))
                                 change(OnL1 + (i - Direct - 16) / 8, 1);
                         }
                         if (i >= Matrix && i < Fx && !enabled(OnMatrix))
@@ -1095,7 +1182,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         if (moving < 0 && bubble.isVisible() && juce::Time::getMillisecondCounterHiRes() >= hideAt)
             bubble.setVisible(false);
-        if (shownDirt != value(DirtModel) || fxChoice != value(EchoEngine) + 2 * value(VerbEngine) ||
+        if (synced3 != bool(value(Clock3)) || (!extraPitch && (value(PitchDepth) || value(PitchEnv))) ||
+            shownDirt != value(DirtModel) || fxChoice != value(EchoEngine) + 2 * value(VerbEngine) ||
             circuit != value(Cascade) || shownHP != value(HPMode) || shownBank != bankIndex() ||
             shownMix != mixerIndex() || shownFilter != value(Model) || styles[0] != value(StyleA) ||
             styles[1] != value(StyleF) || ltype[0] != value(Type1) || ltype[1] != value(Type2) ||
@@ -1108,6 +1196,14 @@ struct Editor : AudioProcessorEditor, private Timer {
         for (int i = 0; i < Count; i++) {
             auto &c = controls[i];
             if (c.button.isVisible()) {
+                if (responseKeys(i)) {
+                    const bool lit = c.gate < 0 || enabled(c.gate);
+                    for (int k = 0; k <= c.otherKeys.size(); ++k) {
+                        c.key(k).setToggleState(k == int(value(i)), dontSendNotification);
+                        c.key(k).setAlpha(lit ? 1.f : .65f);
+                    }
+                    continue;
+                }
                 if (voiceKey(i)) {
                     auto options = StringArray::fromTokens(specs[i].options, "|", "");
                     c.button.setButtonText(i == Mode && !value(Mode) && value(StackMode) ? String("Poly 6")
@@ -1131,15 +1227,15 @@ struct Editor : AudioProcessorEditor, private Timer {
             if (!c.knob.isVisible() && !c.choice.isVisible())
                 continue;
             bool active = c.gate < 0 || enabled(c.gate);
-            if (((i == PitchDepth && !value(PitchSource)) || i == WheelVib || i == Touch || i == Vib) &&
-                !enabled(OnL1))
+            if ((i == WheelVib || i == Touch || i == Vib) && !enabled(OnL1))
                 active = false;
             if (i == DigMod && !enabled(OnL2))
                 active = false;
             bool strip = (c.knob.isVisible() ? c.knob.getY() : c.choice.getY()) >= 626;
 
-            if (i >= MixPitch && i <= MixPan) {
-                int source = int(value(PitchRoute + i - MixPitch));
+            if ((i >= MixPitch && i <= MixPan) || i == PitchEnv || i == PitchDepth) {
+                int source = i == PitchDepth ? secondPitchSource(int(value(PitchSource)))
+                                             : int(value(i == PitchEnv ? PitchCRoute : PitchRoute + i - MixPitch));
                 if (!source && !enabled(OnL1) && !enabled(OnL2))
                     active = false;
                 if ((source == 1 || source == 2) && !enabled(OnL1 + source - 1))
@@ -1166,8 +1262,9 @@ struct Editor : AudioProcessorEditor, private Timer {
                 active = false;
             if (i == ember::Time && value(DSync))
                 active = false;
-            if (i >= Direct && i < OnA &&
-                ((shownBank == 2 && (i - Direct) % 8 == 1) || (shownBank >= 2 && (i - Direct) % 8 == 2)))
+            const int column = i >= AuxDirect ? (i - AuxDirect) % 8 : (i - Direct) % 8;
+            if (((i >= Direct && i < OnA) || i >= AuxDirect) &&
+                ((shownBank == 2 && column == 1) || (shownBank >= 2 && column == 2)))
                 active = false;
             if (i == R || i == FR) {
                 int j = i == FR, link = value(StyleA + j) ? 0 : int(value(DReleaseA + j));
@@ -1219,8 +1316,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         if (page == 1 && y < 352)
             return shownBank == 4 ? 4 : shownBank ? shownBank - 1 : 4;
-        if (page == 2 && y >= 276)
-            return ltype[y >= 438];
+        if (page == 2 && y >= 215 && y < 407)
+            return ltype[y >= 311];
         if (page == 7 && y >= 270 && y < 434 && x < 554)
             return circuit ? 3 : 0;
         return 4;
@@ -1252,9 +1349,21 @@ struct Editor : AudioProcessorEditor, private Timer {
             c.label.setBounds(x, y, w, title);
             c.label.setVisible(true);
         }
-        if (voiceKey(i))
-            power(i, x + 2, y + title, w - 4, 30);
-        else if (specs[i].options) {
+        if (responseKeys(i)) {
+            int count = 1 + c.otherKeys.size();
+            int width = std::min(58, (w - 4) / count);
+            for (int k = 0; k < count; ++k) {
+                auto &button = c.key(k);
+                button.setBounds(x + (w - width * count) / 2 + k * width, y + title + (h - title - 27) / 2,
+                                 width - 1, 27);
+                button.setVisible(true);
+            }
+        } else if (voiceKey(i)) {
+            if (i == Latch || i == Sync)
+                power(i, x + (w - 73) / 2, y + title + (h - title - 28) / 2, 73, 28);
+            else
+                power(i, x + 2, y + title, w - 4, 30);
+        } else if (specs[i].options && !steppedDial(i)) {
             c.choice.setBounds(x + 3, y + title + (h - title - 30) / 2, w - 6, 30);
             c.choice.setVisible(true);
         } else {
@@ -1280,6 +1389,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             c.choice.setVisible(false);
             c.label.setVisible(false);
             c.button.setVisible(false);
+            for (auto *key : c.otherKeys)
+                key->setVisible(false);
         }
         prev.setBounds(179, 22, 23, 29);
         menu.setBounds(203, 28, 178, 29);
@@ -1474,44 +1585,55 @@ struct Editor : AudioProcessorEditor, private Timer {
                 row(28, 264, 1042, 79, {SubForm, Color, SubSrc, Blend, FM, PWM, FilterFM});
             box(21, 355, 1058, 114, "VOICE CHARACTER");
             row(28, 385, 1042, 79, {StyleA, StyleF, Follow, Drift, Variation, Spread, Pan});
-            box(21, 476, 412, 117, "VOICE & TIMING");
-            row(27, 506, 400, 81, {Retrig, EnvTiming, PairTune, PairPan});
-            box(441, 476, 380, 117, "ENV 3 / PITCH");
-            put(PitchEnv, 448, 505, 92, 83, "Amount");
-            put(PitchAttack, 540, 505, 92, 83, "Attack");
-            put(PitchDecay, 632, 505, 92, 83, "Decay");
-            put(PitchCurve, 724, 505, 92, 83, "Curve");
-            box(829, 476, 250, 117, "PITCH MOD");
-            put(PitchDepth, 839, 505, 107, 83, "Depth");
-            put(PitchSource, 950, 506, 118, 73, "Source");
+            box(21, 476, 1058, 117, "VOICE & TIMING");
+            row(28, 506, 1042, 81, {Retrig, EnvTiming, PairTune, PairPan});
         }
+        synced3 = value(Clock3) != 0;
+        for (auto &scope : scopes)
+            scope.setVisible(page == 2);
         if (page == 2) {
-            box(21, 113, 1058, 156, "ARPEGGIATOR");
-            row(31, 151, 1038, 109, {Arp, Rate, Oct, Gate, Swing, Latch, Tempo, Sync}, OnArp);
-            for (int j = 0; j < 2; j++) {
-                int y = 276 + j * 162;
-                box(21, y, 1058, 155, "LFO " + String(j + 1), sage);
-
-                put(Type1 + j, 116, y + 6, 151, 31, "-", OnL1 + j);
-                int kind = ltype[j];
-                int extra = kind == 1 ? LSteps1 : kind == 2 ? LSlew1 : LWander1;
-                row(27, y + 40, 890, 106, {Clock1 + j, Delay1 + j, LReset1 + j, LPhase1 + j}, OnL1 + j);
-                put(extra + j, 924, y + 40, 138, 106,
-                    kind == 1   ? "Steps"
-                    : kind == 2 ? "Lag time"
-                                : "Wander",
-                    OnL1 + j);
+            box(21, 113, 1058, 96, "ARPEGGIATOR");
+            row(180, 120, 887, 83, {Arp, Rate, Oct, Gate, Swing, Latch, Tempo, Sync}, OnArp);
+            for (int j = 0; j < 4; ++j) {
+                int y = 215 + j * 96;
+                box(21, y, 1058, 90, j == 3 ? "ENV 3" : "LFO " + String(j + 1), sage);
+                scopes[j].setBounds(115, y + 6, 74, 29);
+                if (j < 2) {
+                    put(Type1 + j, 29, y + 42, 169, 31, "-", OnL1 + j);
+                    int kind = ltype[j];
+                    int extra = kind == 1 ? LSteps1 : kind == 2 ? LSlew1 : LWander1;
+                    put(Clock1 + j, 180, y + 4, 177, 82, "Clock", OnL1 + j);
+                    put(Delay1 + j, 357, y + 4, 177, 82, "Fade", OnL1 + j);
+                    put(LReset1 + j, 517, y + 4, 211, 82, "Reset", OnL1 + j);
+                    put(LPhase1 + j, 711, y + 4, 177, 82, "Phase", OnL1 + j);
+                    put(extra + j, 888, y + 4, 177, 82,
+                        kind == 1   ? "Steps"
+                        : kind == 2 ? "Lag time"
+                                    : "Wander",
+                        OnL1 + j);
+                } else if (j == 2) {
+                    put(Wave3, 29, y + 42, 169, 31, "-");
+                    const int ids[] = {Clock3, Fade3, Reset3, Phase3, Rate3};
+                    const char *labels[] = {"Clock", "Fade", "Reset", "Phase", "Rate"};
+                    for (int k = 0; k < (synced3 ? 4 : 5); ++k)
+                        put(ids[k], 180 + k * 177, y + 4, 177, 82, labels[k]);
+                } else {
+                    const int ids[] = {PitchAttack, PitchDecay, AuxSustain, AuxRelease, PitchCurve};
+                    const char *labels[] = {"Attack", "Decay", "Sustain", "Release", "Curve"};
+                    for (int k = 0; k < 5; ++k)
+                        put(ids[k], 180 + k * 177, y + 4, 177, 82, labels[k]);
+                }
             }
         }
         if (page == 3) {
-            const char *from[] = {"AMP ENV", "FILTER ENV", "LFO 1", "LFO 2"};
-            for (int j = 0; j < 4; j++) {
-                int y = 148 + j * 112;
-                box(21, y, 1058, 107, from[j], sage);
-                if (!j)
-                    power(OnDirect, 131, 113);
+            const char *from[] = {"ENV 1   AMP", "ENV 2   FILTER", "ENV 3   AUX", "LFO 1", "LFO 2", "LFO 3"};
+            const int base[] = {Direct, Direct + 8, AuxDirect, Direct + 16, Direct + 24, ThirdDirect};
+            power(OnDirect, 98, 113);
+            for (int j = 0; j < 6; j++) {
+                int y = 150 + j * 74;
+                box(21, y, 1058, 70, from[j], sage);
                 for (int k = 0; k < 8; k++)
-                    put(Direct + j * 8 + k, 150 + k * 115, y + 8, 112, 98, "", OnDirect);
+                    put(base[j] + k, 160 + k * 114, y + 1, 112, 68, "-", OnDirect);
             }
         }
         if (page == 4) {
@@ -1526,8 +1648,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         maps.setVisible(page == 0);
         maps.setBounds(565, 576, 178, 36);
-        scoop.setVisible(page == 1);
-        scoop.setBounds(707, 480, 103, 24);
+
         lfoLink.setVisible(page == expressionPage);
         lfoLink.setBounds(34, 561, 160, 23);
         if (page == expressionPage) {
@@ -1728,7 +1849,17 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         put(CrossL, 375, 638, 70, 91, "LFO mix");
         const char *names[] = {"Pitch", "Cutoff", "Amp", b == 4 ? "Shape" : "Width", "Pan"};
-        for (int i = 0; i < 5; i++) {
+        extraPitch = pitchSlot || value(PitchDepth) || value(PitchEnv);
+        pitchSelect.setVisible(extraPitch);
+        if (extraPitch) {
+            pitchSelect.setBounds(449, 629, 69, 20);
+            pitchSelect.setButtonText(String("PITCH ") + String(pitchSlot + 1));
+            const int depth[] = {MixPitch, PitchDepth, PitchEnv};
+            const int source[] = {PitchRoute, PitchSource, PitchCRoute};
+            put(depth[pitchSlot], 450, 649, 67, 59, "-");
+            put(source[pitchSlot], 450, 708, 67, 30, "-");
+        }
+        for (int i = extraPitch ? 1 : 0; i < 5; i++) {
             int x = 450 + 67 * i;
             put(MixPitch + i, x, 630, 67, 78, names[i]);
             put(PitchRoute + i, x, 708, 67, 30, "-");
@@ -1817,7 +1948,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             for (int j = 0; j < 2; j++)
                 if (stripClock[j]) {
                     text(j ? "SYNC 2" : "SYNC 1", 245 + j * 65, 638, 65, 20, 12, cream);
-                    text(controls[Clock1 + j].choice.getText(), 245 + j * 65, 663, 65, 30, 14, copper);
+                    text(formatted(Clock1 + j, value(Clock1 + j)), 245 + j * 65, 663, 65, 30, 14, copper);
                 }
 
         for (auto &card : plates) {
@@ -2001,16 +2132,23 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (page == 9) {
             text("ENGINE", 575, 126, 107, 32, 14, cream);
         }
-        if (page == 3)
-            text("DIRECT", 32, 115, 98, 24, 14, cream, false);
-        if (page == 2)
-            text(enabled(OnArp) ? "ARP ON" : "Use ARP above to start", 196, 121, 220, 23, 14, cream, false);
+        if (page == 3) {
+            text("DIRECT", 26, 115, 67, 24, 14, cream, false);
+            for (int k = 0; k < 8; ++k)
+                text(String(specs[Direct + k].name).toUpperCase(), 160 + 114 * k, 115, 112, 24, 12, cream);
+        }
+        if (page == 2) {
+            text(enabled(OnArp) ? "ARP ON" : "ARP OFF", 33, 153, 120, 24, 13, enabled(OnArp) ? phosphor : cream,
+                 false);
+            text("AUXILIARY", 33, 547, 130, 24, 12, cream, false);
+            if (synced3)
+                text("SYNC", 888, 443, 177, 24, 13, phosphor);
+        }
         const char *hints[] = {
-            "Pitch Mod uses LFO 1, ENV 2 or ENV 3. Edit ENV 3 on Voice. Drag the J noise fader for fine level control.",
-            "ENV 3 drives pitch directly. Scoop rises two semitones in 100 ms. Pitch Mod adds separately. Set Amount "
-            "to zero to clear the scoop.",
-            "Set rate and mix below. Turn Pitch, Cutoff, Amp, Width or Pan to hear the LFOs. Choose Hz for free "
-            "rate.",
+            "Choose a source below each modulation dial. Edit ENV 3 and LFO 3 on Arp & LFO.",
+            "Set oscillator tuning here. Use Pitch above the keyboard for modulation depth.",
+            "Play a note to see the live signals. Assign each source below or use Modulation for individual "
+            "oscillators.",
             "Each row sends one source to eight destinations. Center a dial to remove that connection.",
             "Choose a source and target, then turn Amount. LFO mix uses the blend knob above the keyboard.",
             "FX at the top bypasses the whole rack. Choose Seconds in Delay Sync to set time manually.",

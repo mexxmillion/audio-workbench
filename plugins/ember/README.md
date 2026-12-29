@@ -1,4 +1,4 @@
-# Ember 1.16.0
+# Ember 1.17.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
@@ -22,7 +22,7 @@ The two LFO OUT traces show the last half second of modulation from the newest h
 
 1. Hold a note. Set the filter cutoff near 800 Hz. Choose LFO 2 under Cutoff in the lower strip and turn its depth to +1.5 octaves. Try Triangle at 0.5 Hz.
 2. Choose Mix under Cutoff and set LFO 1 to a different rate. Turn LFO Mix to blend the two. The readout gives the LFO 1 and LFO 2 shares. Dragging the blend enables both sources. A single enabled LFO plays at full depth through the direct Mix selection.
-3. Pitch, Cutoff, Amp, Width and Pan have independent source selectors. Env 1 follows the amp envelope, Env 2 follows the filter envelope and Env 3 uses the contour set on Voice. The strip uses its own bipolar depths even when the direct ENV 3 pitch Amount is zero. Width affects pulse waves and becomes Shape for the Digital bank. These depths add to existing modulation and matrix routes. Use Arp & LFO for sync, restart, phase and delay.
+3. Pitch, Cutoff, Amp, Width and Pan have independent source selectors. Env 1 follows the amp envelope, Env 2 follows the filter envelope and Env 3 uses its own ADSR on Arp & LFO. LFO 3 is available independently of the LFO 1/2 blend. Width affects pulse waves and becomes Shape for the Digital bank. These depths add to existing modulation and matrix routes. Use Arp & LFO for sync, restart, phase and delay.
 4. Click Voice above the keys to switch between poly and mono. Mono Env toggles Legato and Retrigger. Priority cycles through Last, Low and High. Glide Mode switches between Always and Overlap. Try Mono, Legato, Overlap and 120 ms glide. Hold the first key while playing another to slide. The first note after a reset starts at its own pitch.
 
 Drag **Bend** or **Mod** vertically beside the on-screen keyboard. Bend returns to center when released. Mod holds its value until moved or double-clicked to zero. Hold Shift for fine control. Both wheels follow incoming MIDI and control Ember internally. Their positions are temporary.
@@ -40,23 +40,25 @@ Use Presets → Open File for the optional Solar Brass - Touch preset in the Pre
 
 On **Analog**, adjust voice pairing, VCO spread, pitch wander, phase reset, drift, tolerance and stereo position. Filter circuit controls apply to the D Series.
 
-## ENV 3 · Pitch
+## ENV 3 and LFO 3
 
-On Voice, press **Scoop −2 st** to start each triggered note two semitones low and reach normal tuning in 100 ms. This sets Amount to −2 st, Attack to 0 ms, Decay to 100 ms and Curve to Linear. ENV 3 drives oscillator pitch directly and its controls live on Voice. Sound keeps ENV 1 for amplitude and ENV 2 for the filter.
+Open **Arp & LFO** and play a note. Four live traces follow LFO 1, LFO 2, LFO 3 and ENV 3 on the newest sounding voice. The envelope trace runs from zero at the bottom to full scale at the top. LFO traces are bipolar.
 
-Amount ranges from −24 to +24 semitones. With zero Attack the note starts at the full offset. A longer Attack takes the pitch from normal tuning to that offset before Decay brings it home. Positive Curve settles earlier and negative Curve later. Set Amount to zero to disable. Mono Legato continues the contour across overlapping notes. Mono Retrigger restarts it. Other pitch routes add independently, so zero any previous ENV 2 pitch depth to hear the scoop alone.
+**ENV 3** is an auxiliary ADSR with its own Attack, Decay, Sustain, Release and Curve. Positive curves settle early and negative curves settle late during decay and release. Mono Legato keeps it running across overlapping notes. Retrigger restarts it. The minimum Release setting, AD, lets a zero-sustain contour finish through the amp tail on early key-up. With sustain above zero the minimum releases immediately.
 
-Run `clang++ -std=c++17 -O3 PitchTest.cpp -o pitchtest && ./pitchtest` to measure oscillator pitch and verify timing, shape and mono triggering.
+For a pitch scoop, set Attack to 0 ms, Decay to 100 ms, Sustain to 0% and Curve to Linear. Select **Env 3** under **Pitch** above the keyboard and set depth to **−2 st**. Clear the pitch depth to remove the scoop. You can keep using the same contour for cutoff or pan.
 
-## Pitch modulation and mixer controls
+**LFO 3** offers sine, triangle, ramp, square and sample & hold. Turn the Clock dial to Hz for the Rate knob or a division for tempo sync. Free shares a running clock, On key restarts at the selected phase. Fade brings in the modulation gradually. Choose LFO 3 under a strip destination, use its row on Modulation, or select it as a Matrix source.
 
-For everyday pitch modulation, use Pitch and the source selector above the keyboard. For a two-semitone scoop through this strip, select Env 3, set Pitch to −2 st and leave the direct ENV 3 Amount on Voice at zero. Alternatively use the Scoop button on Voice and leave the strip Pitch at zero. These routes add.
+Older patches can have simultaneous pitch routes. Click the numbered Pitch label to cycle through the original strip (1), former Pitch Mod (2) and former Pitch Env (3). Their depths add. Route 3 preserves the ±24 semitone range. Check source menu automation in hosts that store normalized positions because the menus gained choices.
 
-Voice also retains the independent Pitch Mod route for existing patches. It takes LFO 1, ENV 2 or ENV 3 at ±12 semitones. Existing source indices are preserved. Check host automation of source menus after upgrading because hosts may store menu positions as normalized values.
+Run `clang++ -std=c++17 -O3 PitchTest.cpp -o pitchtest && ./pitchtest` to check pitch timing, envelope release, mono triggering and routing.
+
+## Mixer controls
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
-Version 1.8 patches and sessions load with zero pitch depth. Ember 1.13 reads formats 1–5 using Classic distortion and neutral additional controls. Formats before 5 default the modulation mix depths to zero. Formats 1–6 load with Pitch Env at zero. New .ember files use format 7 and need Ember 1.15 or later.
+Version 1.8 patches and sessions load with zero pitch depth. Ember 1.13 reads formats 1–5 using Classic distortion and neutral additional controls. Formats before 5 default the modulation mix depths to zero. Formats 1–6 load with Pitch Env at zero. Format 7 imports with route 3 set to ENV 3 and AD release. New .ember files use format 8 and need Ember 1.17 or later.
 
 ## Distortion
 
@@ -147,7 +149,7 @@ Click **INIT** to start with one saw, an open filter, no active modulation and a
 
 ### Original analog modules
 
-The three dropdowns across the top of Sound change the signal path. The two dropdowns beside the envelope displays and the two on Arp & LFO select the other four modules. Common controls like cutoff and mix levels follow you between models. Model-specific controls are remembered when hidden. Switching models during a sustained note can create a transient.
+The three dropdowns across the top of Sound change the signal path. The two dropdowns beside the envelope displays and the LFO type keys on Arp & LFO select the other four modules. Common controls like cutoff and mix levels follow you between models. Model-specific controls are remembered when hidden. Switching models during a sustained note can create a transient.
 
 | Slot | Choices and controls |
 | --- | --- |
@@ -161,7 +163,7 @@ Use **Voice** for pulse width, pitch range, sub and noise options, mixer balance
 
 On **Arp & LFO**, turn ARP on in the header and hold a chord. Host uses project tempo with internal fallback. The pattern starts with the first held note and does not chase transport position. Hold latches a chord until the next chord or Panic. The header FX switch bypasses the whole rack, preserving per-effect switches. Enabling an individual effect also wakes the rack.
 
-**Modulation** has four rows for amp envelope, filter envelope and both LFOs. Dragging a depth enables the corresponding direct routing and LFO. Try LFO 2 to Width on a pulse. **Matrix** offers six source, destination and amount groups. Env mix uses the Matrix blend knob. LFO mix uses the performance strip blend and keeps the original matrix scaling for muted LFOs. Enable the LFO itself for matrix modulation.
+**Modulation** has six rows for the three envelopes and three LFOs. Each column controls one destination. Dragging a depth enables the corresponding direct routing and LFO. Try LFO 2 to Width on a pulse. **Matrix** offers six source, destination and amount groups. Env mix uses the Matrix blend knob. LFO mix uses the performance strip blend and keeps the original matrix scaling for muted LFOs. Enable the LFO itself for matrix modulation.
 
 The independent slots draw on the [Diva guide's module workflow](https://u-he.com/downloads/manuals/plugins/diva/Diva-user-guide.pdf#page=31), the cutoff hierarchy in the [Sequential Take 5 guide](https://sequential.com/wp-content/uploads/2022/06/Take-5-Users-Guide-1.1.pdf#page=30) and the faders in the [Roland JUNO-X guide](https://static.roland.com/assets/media/pdf/JUNO-X_Startup_eng01_W.pdf#page=9). Ember uses its own DSP and interface.
 

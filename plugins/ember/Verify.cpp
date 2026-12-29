@@ -6,7 +6,7 @@
     }
 int main() {
     ScopedJuceInitialiser_GUI init;
-    CHECK(labelFor(PitchDepth) == "Pitch mod" && labelFor(PitchSource) == "Pitch source");
+    CHECK(labelFor(PitchDepth) == "Pitch 2 depth" && labelFor(PitchSource) == "Pitch 2 source");
     Instrument synth;
     synth.prepareToPlay(48000, 512);
     auto folder = File::getCurrentWorkingDirectory().getChildFile("preset-test-" + Uuid().toString());
@@ -149,7 +149,7 @@ int main() {
         e.note(72, 0);
         CHECK(v.note == 60);
     }
-    for (int route : {1, 5})
+    for (int route : {1, 5, 6})
         for (int dest = MixPitch; dest <= MixPan; ++dest) {
             Engine dry, wet;
             auto p = preset(9);
@@ -213,15 +213,53 @@ int main() {
         ed.lfoDisplay.timerCallback();
         CHECK(!(trace.back() & 255) && (trace.back() >> 8));
         ed.change(OnL1, 1);
-        ed.tabs[1].onClick();
-        ed.scoop.onClick();
+        ed.tabs[2].onClick();
+        ed.change(PitchRoute, 5);
+        ed.change(MixPitch, -2);
+        ed.change(PitchAttack, 40);
+        ed.change(PitchDecay, 310);
+        ed.change(AuxSustain, .3f);
+        notes.clear();
+        notes.addEvent(MidiMessage::noteOn(1, 73, .9f), 0);
+        for (int i = 0; i < 37; ++i)
+            synth.processBlock(output, notes);
         ed.timerCallback();
-        snap("PitchVoice.png");
-        for (int id : {PitchSource, PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute}) {
+        for (auto &scope : ed.scopes) {
+            scope.timerCallback();
+            CHECK(scope.isVisible());
+        }
+        CHECK((ed.scopes[2].trace.back() >> 16 & 255) != (ed.scopes[2].trace[24] >> 16 & 255));
+        CHECK((ed.scopes[3].trace.back() >> 24) != (ed.scopes[3].trace[24] >> 24));
+        snap("Aux.png");
+        for (int id : {Wave3, Type1, Type2, LReset1, LReset2, Reset3}) {
+            int savedIndex = int(ed.value(id));
+            auto &group = ed.controls[id];
+            for (int k = 0; k <= group.otherKeys.size(); ++k) {
+                CHECK(group.key(k).isVisible());
+                group.key(k).onClick();
+                CHECK(ed.value(id) == k && group.key(k).getToggleState());
+            }
+            group.key(savedIndex).onClick();
+        }
+        for (int id : {Arp, Rate, Clock1, Clock2, Clock3}) {
+            auto &dial = ed.controls[id].knob;
+            auto original = ed.value(id);
+            CHECK(dial.isVisible() && dial.getInterval() == 1);
+            dial.setValue(2, sendNotificationSync);
+            ed.timerCallback();
+            CHECK(ed.value(id) == 2);
+            if (id == Clock3)
+                CHECK(!ed.controls[Rate3].knob.isVisible());
+            dial.setValue(original, sendNotificationSync);
+            ed.timerCallback();
+        }
+        ed.change(MixPitch, 0);
+        for (int id : {PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute}) {
             auto &choice = ed.controls[id].choice;
-            CHECK(choice.getItemText(choice.getNumItems() - 1).equalsIgnoreCase("Env 3"));
-            choice.setSelectedId(choice.getNumItems(), sendNotificationSync);
-            CHECK(ed.value(id) == (id == PitchSource ? 2 : 5));
+            CHECK(choice.getItemText(5).equalsIgnoreCase("Env 3"));
+            CHECK(choice.getItemText(6).equalsIgnoreCase("LFO 3"));
+            choice.setSelectedId(7, sendNotificationSync);
+            CHECK(ed.value(id) == 6);
             ed.change(id, 0);
         }
         ed.tabs[0].onClick();
@@ -466,19 +504,22 @@ int main() {
     ed.change(CutRoute, 2);
     ed.change(MonoTrigger, 1);
     ed.tabs[1].onClick();
-    CHECK(ed.scoop.isVisible());
-    for (int id : {PitchEnv, PitchAttack, PitchDecay, PitchCurve})
+    CHECK(!ed.controls[PitchAttack].knob.isVisible());
+    ed.tabs[2].onClick();
+    for (int id : {PitchAttack, PitchDecay, AuxSustain, AuxRelease, PitchCurve, Rate3})
         CHECK(ed.controls[id].knob.isVisible());
-    auto oldDecay = ed.value(FD);
-    ed.scoop.onClick();
-    CHECK(std::abs(ed.value(PitchEnv) + 2) < .001 && std::abs(ed.value(PitchDecay) - 100) < .01);
-    CHECK(ed.value(FD) == oldDecay && ed.value(PitchDepth) == -3.75f);
-
+    ed.change(PitchEnv, -14);
+    ed.change(PitchCRoute, 5);
+    ed.change(ThirdDirect + 4, 2);
+    ed.change(AuxSustain, .27f);
+    ed.timerCallback();
+    for (int j = 0; j < 3; ++j) {
+        CHECK(ed.pitchSelect.isVisible());
+        record();
+        ed.pitchSelect.onClick();
+    }
     ed.tabs[0].onClick();
-    CHECK(!ed.scoop.isVisible());
-    CHECK(!ed.controls[PitchDepth].knob.isVisible() && !ed.controls[PitchSource].choice.isVisible());
-    CHECK(ed.controls[MixPitch].knob.isVisible() && ed.controls[PitchRoute].choice.isVisible());
-    for (int id : {PitchEnv, PitchAttack, PitchDecay, PitchCurve})
+    for (int id : {PitchAttack, PitchDecay, AuxSustain, AuxRelease, PitchCurve, Rate3})
         CHECK(!ed.controls[id].knob.isVisible());
     ed.tabs[10].onClick();
     ed.change(DirtModel, 6);
@@ -492,7 +533,15 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 7);
+    CHECK(int(doc["version"]) == 8);
+    doc.getDynamicObject()->setProperty("version", 7);
+    for (int i = AuxSustain; i < Count; ++i)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto v7 = folder.getChildFile("v7.json");
+    CHECK(v7.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry legacy7;
+    CHECK(bank.read(v7, legacy7) && legacy7.data[PitchCRoute] == 5 && legacy7.data[AuxRelease] == 0);
+    CHECK(std::abs(legacy7.data[PitchEnv] + 14) < .001 && legacy7.data[PitchDepth] == -3.75f);
     doc.getDynamicObject()->setProperty("version", 6);
     for (int i = PitchEnv; i < Count; ++i)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));
@@ -547,6 +596,7 @@ int main() {
     CHECK(ed.value(PressureCut) == 2 && ed.value(WheelVib) == .5f);
     CHECK(std::abs(ed.value(WheelPitch) - 7.f) < .001f);
     CHECK(std::abs(ed.value(MixCut) - 2.f) < .001f && ed.value(CutRoute) == 2 && ed.value(MonoTrigger) == 1);
+    CHECK(std::abs(ed.value(AuxSustain) - .27f) < 1.e-5 && std::abs(ed.value(ThirdDirect + 4) - 2) < 1.e-5);
     ed.change(Cut, 1337);
     bank.save.onClick();
     CHECK(bank.confirm == file);
@@ -579,6 +629,16 @@ int main() {
     CHECK(ed.value(BusModel) == 3 && ed.value(HPMode) == 4 && ed.value(VerbEngine) == 1 &&
           ed.value(EchoEngine) == 1);
     auto prior = AudioProcessor::getXmlFromBinary(space.getData(), int(space.getSize()));
+    auto v7state = ValueTree::fromXml(*prior);
+    for (int i = AuxSustain; i < Count; ++i)
+        v7state.removeChild(v7state.getChildWithProperty("id", idFor(i)), nullptr);
+    v7state.getChildWithProperty("id", idFor(PitchEnv)).setProperty("value", -14.f, nullptr);
+    MemoryBlock v7bytes;
+    AudioProcessor::copyXmlToBinary(*v7state.createXml(), v7bytes);
+    synth.setStateInformation(v7bytes.getData(), int(v7bytes.getSize()));
+    ed.timerCallback();
+    CHECK(ed.pitchSlot == 2 && ed.value(PitchCRoute) == 5 && ed.value(AuxRelease) == 0);
+    CHECK(std::abs(ed.value(PitchEnv) + 14) < .001);
     auto v18 = ValueTree::fromXml(*prior);
     for (int i = PitchDepth; i < Count; i++)
         v18.removeChild(v18.getChildWithProperty("id", idFor(i)), nullptr);

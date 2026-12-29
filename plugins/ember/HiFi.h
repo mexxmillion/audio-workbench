@@ -94,8 +94,8 @@ struct LfoHistory {
                 voice = &v;
         unsigned frame = 0;
         if (voice)
-            for (int j = 0; j < 2; ++j)
-                if (e.p[OnL1 + j] > 0)
+            for (int j = 0; j < 4; ++j)
+                if (j >= 2 || e.p[OnL1 + j] > 0)
                     frame |= unsigned(128 + roundToInt(127 * jlimit(-1.f, 1.f, voice->monitor[j]))) << (8 * j);
         unsigned n = head.load(std::memory_order_relaxed);
         frames[n % capacity].store(frame, std::memory_order_relaxed);
@@ -108,11 +108,13 @@ struct LfoDisplay : Component, private Timer {
     unsigned last = 0;
     std::array<unsigned, LfoHistory::window> trace{};
     int missed = 0;
-    explicit LfoDisplay(LfoHistory &h) : history(h) {
+    int channel;
+    LfoDisplay(LfoHistory &h, int index = -1) : history(h), channel(index) {
         setInterceptsMouseClicks(false, false);
         startTimerHz(30);
     }
     void timerCallback() override {
+        if (!isVisible()) return;
         unsigned n = history.head.load(std::memory_order_acquire);
         if (n == last) {
             if (missed < 8 && ++missed == 8) {
@@ -134,24 +136,26 @@ struct LfoDisplay : Component, private Timer {
             repaint();
     }
     void paint(Graphics &g) override {
-        for (int j = 0; j < 2; ++j) {
+        const int h = channel < 0 ? 28 : getHeight() - 1;
+        for (int j = 0; j < (channel < 0 ? 2 : 1); ++j) {
             int y = 39 * j;
             g.setColour(Colour(0xff505458));
-            g.fillRoundedRectangle(0, y + 1, getWidth(), 28, 2);
+            g.fillRoundedRectangle(0, y + 1, getWidth(), h, 2);
             g.setColour(Colour(0xff070f10));
-            g.fillRoundedRectangle(0, y, getWidth(), 28, 2);
+            g.fillRoundedRectangle(0, y, getWidth(), h, 2);
             g.setColour(phosphor.withAlpha(.1f));
             for (int x = 6; x < getWidth() - 10; x += 13)
-                g.drawVerticalLine(x, y + 3, y + 25);
-            g.drawHorizontalLine(y + 14, 4, getWidth() - 12);
+                g.drawVerticalLine(x, y + 3, y + h - 3);
+            g.drawHorizontalLine(y + h / 2, 4, getWidth() - 12);
             Path wave;
             bool pen = false;
             float level = 0;
             for (unsigned i = 0; i < trace.size(); ++i) {
-                int raw = (trace[i] >> (8 * j)) & 255;
+                int raw = (trace[i] >> (8 * (channel < 0 ? j : channel))) & 255;
                 float value = raw ? (raw - 128) / 127.f : 0.f;
                 float x = 4 + i * (getWidth() - 18.f) / (trace.size() - 1);
-                float v = y + 14 - 9.5f * value;
+                if (channel == 3) value = 2 * value - 1;
+                float v = y + h * .5f - (h * .5f - 4.5f) * value;
                 if (raw) {
                     if (pen)
                         wave.lineTo(x, v);
@@ -165,7 +169,7 @@ struct LfoDisplay : Component, private Timer {
                 g.setColour(phosphor.withAlpha(w > 2 ? .11f : .98f));
                 g.strokePath(wave, PathStrokeType(w, PathStrokeType::curved, PathStrokeType::rounded));
             }
-            float cx = getWidth() - 7, cy = y + 14;
+            float cx = getWidth() - 7, cy = y + h * .5f;
             g.setColour(phosphor.withAlpha(.24f * level));
             g.fillEllipse(cx - 5, cy - 5, 10, 10);
             g.setColour(phosphor.withAlpha(.10f + .90f * level));

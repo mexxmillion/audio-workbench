@@ -1,12 +1,12 @@
 // Lettering is sized by role. Keep readouts aligned as the value changes.
 static Font silk(float height, float spacing = .05f) {
-    return Font(FontOptions("Helvetica Neue", "Medium", height)).withExtraKerningFactor(spacing);
+    return Font(FontOptions("Helvetica Neue", "Regular", height)).withExtraKerningFactor(spacing);
 }
 static Font panelHeading() {
-    return Font(FontOptions("Helvetica Neue", "Bold", 11.6f)).withExtraKerningFactor(.095f);
+    return Font(FontOptions("Helvetica Neue", "Medium", 11.2f)).withExtraKerningFactor(.095f);
 }
 static Font dialCaption() {
-    return silk(10.7f, .055f);
+    return silk(10.35f, .06f);
 }
 static Font digits(float height) {
     return Font(FontOptions("Menlo", height, Font::plain));
@@ -16,7 +16,7 @@ struct Hardware : LookAndFeel_V4 {
     int family;
     explicit Hardware(int model) : family(model) {}
     Font getComboBoxFont(ComboBox &b) override {
-        return b.getProperties().contains("patch") ? digits(15) : silk(11.9f, .02f);
+        return b.getProperties().contains("patch") ? digits(15) : silk(11.5f, .025f);
     }
     Label *createSliderTextBox(Slider &s) override {
         auto *label = LookAndFeel_V4::createSliderTextBox(s);
@@ -68,10 +68,12 @@ struct Hardware : LookAndFeel_V4 {
             g.fillEllipse(cx - radius, cy - radius + dy, 2 * radius, 2 * radius);
         };
         int n = big ? 20 : R < 21 ? 8 : 10;
-        if (s.getInterval() == 1 && s.getMaximum() - s.getMinimum() == 4)
+        if (s.getProperties().contains("detents"))
+            n = int(s.getMaximum());
+        else if (s.getInterval() == 1 && s.getMaximum() - s.getMinimum() == 4)
             n = 4;
         for (int k = 0; k <= n; k++) {
-            bool major = n == 4 || k % (n == 20 ? 5 : n == 10 ? 5 : 2) == 0;
+            bool major = n <= 6 || k % (n == 20 ? 5 : n == 10 ? 5 : 2) == 0;
             float a = start + (end - start) * k / n;
             g.setColour(cream.withAlpha(major ? .91f : .68f));
             if (prophet && major)

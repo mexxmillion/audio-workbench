@@ -220,6 +220,8 @@ enum Param {
     PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute,
     DirtModel, DirtHP, DirtBias, DirtShape, CrushBits, CrushHold, DirtMix, DirtTrim,
     PitchEnv, PitchAttack, PitchDecay, PitchCurve,
+    AuxSustain, AuxRelease, PitchCRoute, Rate3, Wave3, Clock3, Phase3, Fade3, Reset3,
+    AuxDirect, ThirdDirect = AuxDirect + 8, EndDirect = ThirdDirect + 7,
     Count
 };
 struct Spec {
@@ -229,8 +231,8 @@ struct Spec {
     bool log = false;
 };
 #define ROUTE                                                                                                     \
-    {"Source", 0, 11, 0,                                                                                          \
-     "Off|LFO 1|LFO 2|Filter env|Amp env|Velocity|Wheel|Pressure|Key|Random|LFO mix|Env mix"},                    \
+    {"Source", 0, 13, 0,                                                                                          \
+     "Off|LFO 1|LFO 2|Filter env|Amp env|Velocity|Wheel|Pressure|Key|Random|LFO mix|Env mix|Env 3|LFO 3"},                    \
         {"Target", 0, 10, 0,                                                                                      \
          "Cutoff|Pitch|Fine B|Pulse width|Balance|Resonance|Drive|Level|Pan|LFO 1 rate|Noise"},                   \
         {"Amount", -1, 1, 0}
@@ -531,8 +533,8 @@ inline constexpr Spec specs[] = {
     {"Repeats", 0, 100, 39},
     {"Pre-delay", 0, 250, 28},
     {"Damp freq", 500, 18000, 5500, nullptr, true},
-    {"Pitch mod", -12, 12, 0},
-    {"Pitch source", 0, 2, 0, "LFO 1|ENV 2|ENV 3"},
+    {"Pitch 2 depth", -12, 12, 0},
+    {"Pitch 2 source", 0, 6, 0, "LFO 1|Env 2|Env 3|Mix|LFO 2|Env 1|LFO 3"},
     {"Aftertouch cutoff", -4,4,0},
     {"Aftertouch level", -1,1,0},
     {"Wheel cutoff", -4,4,0},
@@ -549,11 +551,11 @@ inline constexpr Spec specs[] = {
     {"Mono envelopes", 0, 1, 0, "Legato|Retrigger"},
     {"Glide mode", 0, 1, 0, "Always|Overlap"},
     {"Mono priority",0,2,0,"Last|Low|High"},
-    {"Pitch source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
-    {"Cutoff source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
-    {"Level source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
-    {"Width source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
-    {"Pan source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
+    {"Pitch source mix",0,6,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3|LFO 3"},
+    {"Cutoff source mix",0,6,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3|LFO 3"},
+    {"Level source mix",0,6,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3|LFO 3"},
+    {"Width source mix",0,6,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3|LFO 3"},
+    {"Pan source mix",0,6,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3|LFO 3"},
     {"Distortion mode",0,7,0,"Classic|Soft Clip|Hard Clip|Saturate|Tube|Fuzz|Bit Crush|Fold"},
     {"Distortion low cut",0,900,0},
     {"Distortion bias",-1,1,0},
@@ -562,10 +564,20 @@ inline constexpr Spec specs[] = {
     {"Crush hold",1,64,5},
     {"Distortion mix",0,1,1},
     {"Distortion trim",-24,6,0},
-    {"Pitch envelope",-24,24,0},
-    {"Pitch attack",0,2000,0},
-    {"Pitch decay",1,5000,100,nullptr,true},
-    {"Pitch curve",-1,1,0}};
+    {"Pitch 3 depth",-24,24,0},
+    {"Env 3 attack",0,2000,0},
+    {"Env 3 decay",1,5000,100,nullptr,true},
+    {"Env 3 curve",-1,1,0},
+    {"Env 3 sustain",0,1,0},
+    {"Env 3 release",0,5000,100},
+    {"Pitch 3 source",0,6,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3|LFO 3"},
+    {"LFO 3 rate",.025,30,2,nullptr,true},
+    {"LFO 3 wave",0,4,0,"Sine|Triangle|Ramp|Square|S & H"},
+    {"LFO 3 clock",0,5,0,"Hz|1/16|1/8|1/4|1 bar|2 bars"},
+    {"LFO 3 phase",0,1,0},
+    {"LFO 3 fade",0,5,0},
+    {"LFO 3 reset",0,1,1,"Free|On key"},
+    DIRECT, DIRECT};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1360,42 +1372,81 @@ struct HighPassStage {
         return bite ? sat(high + (bite == 1 ? .16f : -.22f) * v) : high;
     }
 };
-// Normalized one-shot shared by independently scaled destinations. Only note triggers restart it, including
+// Per-voice auxiliary envelope. Only note triggers restart it, including
 // mono Retrigger but excluding overlapping notes in Legato mode.
-struct PitchContour {
+struct AuxEnvelope {
+    enum Stage { Attack, Decay, Sustain, Release, Idle } stage = Idle;
     double phase = 0;
-    bool attacking = false;
+    float level = 0, releaseStart = 0;
     void trigger() {
+        phase = level = 0;
+        stage = Attack;
+    }
+    void release(const Patch &p) {
+        if (stage == Idle || stage == Release) return;
+        // Old one-shots finish even when the key is released during decay.
+        if (p[AuxRelease] == 0 && p[AuxSustain] == 0) return;
+        releaseStart = level;
         phase = 0;
-        attacking = true;
+        stage = Release;
     }
     float tick(const Patch &p, float sr) {
-        if (attacking && p[PitchAttack] > 0) {
-            float result = float(phase);
-            phase += 1000.0 / (sr * double(p[PitchAttack]));
-            if (phase >= 1.0 - 1.e-10) {
-                phase = 0;
-                attacking = false;
+        if (stage == Attack) {
+            if (p[PitchAttack] > 0 && phase < 1.0 - 1.e-10) {
+                level = float(phase);
+                phase += 1000.0 / (sr * double(p[PitchAttack]));
+                return level;
             }
-            return result;
-        }
-        if (attacking) {
-            attacking = false;
             phase = 0;
+            stage = Decay;
         }
-        if (phase >= 1.0 - 1.e-10)
-            return 0;
-        float t = float(phase);
-        phase += 1000.0 / (sr * double(p[PitchDecay]));
-        // Positive curvature settles early, negative curvature settles late.
-        float remaining = 1 - t;
-        float shaped = p[PitchCurve] >= 0 ? remaining * remaining * remaining : 1 - t * t * t;
-        return remaining + std::abs(p[PitchCurve]) * (shaped - remaining);
+        if (stage == Decay || stage == Release) {
+            const bool tail = stage == Release;
+            const float ms = p[tail ? AuxRelease : PitchDecay];
+            if (phase < 1.0 - 1.e-10 && ms > 0) {
+                float t = float(phase), remaining = 1 - t;
+                phase += 1000.0 / (sr * double(ms));
+                float shaped = p[PitchCurve] >= 0 ? remaining * remaining * remaining : 1 - t * t * t;
+                float gain = remaining + std::abs(p[PitchCurve]) * (shaped - remaining);
+                level = tail ? releaseStart * gain : p[AuxSustain] + (1 - p[AuxSustain]) * gain;
+                return level;
+            }
+            stage = tail ? Idle : Sustain;
+        }
+        return level = stage == Sustain ? p[AuxSustain] : 0;
     }
 };
+
+// Preserve the first three menu indices from the former Pitch Mod control.
+inline int secondPitchSource(int index) {
+    constexpr int order[] = {1, 4, 5, 0, 2, 3, 6};
+    return order[index];
+}
+
+inline float modulationWave(int shape, float x, float held) {
+    switch (shape) {
+        case 0: return std::sin(float(tau) * x);
+        case 1: return 1 - 4 * std::abs(x - .5f);
+        case 2: return 2 * x - 1;
+        case 3: return x < .5f ? 1 : -1;
+        default: return held;
+    }
+}
+
+inline float thirdRate(const Patch &p, float tempo) {
+    constexpr float beats[] = {1, .25, .5, 1, 4, 8};
+    return p[Clock3] ? tempo / (60 * beats[int(p[Clock3])]) : p[Rate3];
+}
 struct Voice {
-    PitchContour pitchContour;
-    float monitor[2]{};
+    AuxEnvelope aux;
+    float phase3 = 0, hold3 = 0;
+    // Separate S&H sequence keeps the noise and oscillator calibration streams intact.
+    uint32_t random3 = 1;
+    void sampleThird() {
+        random3 = random3 * 1664525u + 1013904223u;
+        hold3 = float(random3 >> 8) / 8388608.f - 1;
+    }
+    float monitor[4]{};
     DigitalOsc digital[2];
     HighPassStage highPass;
     int lastHP = 0;
@@ -1464,6 +1515,7 @@ struct Engine {
             if (v.on && v.note == n) {
                 v.on = false;
                 v.amp.stage = v.filter.stage = 0;
+                v.aux.release(p);
             }
     }
     void start(int n, float vel) {
@@ -1514,7 +1566,10 @@ struct Engine {
             v.on = true;
             v.pitch = slide ? from : n;
             if (!legato) {
-                v.pitchContour.trigger();
+                v.aux.trigger();
+                v.phase3 = wrap(p[Phase3]);
+                v.random3 = uint32_t(v.age) * 2654435761u;
+                v.sampleThird();
                 v.amp.trigger();
                 v.filter.trigger();
             }
@@ -1582,6 +1637,8 @@ struct Engine {
                     note(i, 0);
     }
     uint64_t clockSamples = 0;
+    float freePhase3 = 0;
+    uint32_t freeSeed3 = 1;
     int voiceModeKey() const {
         return int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode])
                + 64 * int(p[Mode]) * int(p[NotePriority]);
@@ -1617,6 +1674,7 @@ struct Engine {
             for (auto &v : voices) {
                 v.on = false;
                 v.amp.stage = v.filter.stage = 0;
+                v.aux.release(p);
             }
             playing = -1;
             step = 0;
@@ -1698,6 +1756,13 @@ struct Engine {
         if (!(clockSamples++ % 16))
             update();
         float tempo = p[Sync] && host > 0 ? clamp(host, 40.f, 400.f) : p[Tempo];
+        const float step3 = thirdRate(p, tempo) / sr;
+        const float global3 = freePhase3;
+        freePhase3 += step3;
+        if (freePhase3 >= 1) {
+            freePhase3 -= 1;
+            freeSeed3 = freeSeed3 * 1664525u + 1013904223u;
+        }
         if (p[Arp])
             arp(tempo);
         // Ramp audio switches over five milliseconds, preserving the underlying amounts.
@@ -1738,25 +1803,10 @@ struct Engine {
             v.lagEnv += (env * env - v.lagEnv) / (1 + sr * p[LagTime]);
             v.ms += 1 / sr;
             float mod[11]{},
-                src[] = {0, 0, 0, env, amp, v.velocity, wheel, pressure, (v.note - 60) / 60.f, v.random, 0, 0};
+                src[] = {0, 0, 0, env, amp, v.velocity, wheel, pressure, (v.note - 60) / 60.f, v.random, 0, 0, 0, 0};
             for (int j = 0; j < 2; j++) {
                 float x = v.lfo[j];
-                switch (int(p[Shape1 + 2 * j])) {
-                case 0:
-                    src[j + 1] = std::sin(float(tau) * x);
-                    break;
-                case 1:
-                    src[j + 1] = 1 - 4 * std::abs(x - .5f);
-                    break;
-                case 2:
-                    src[j + 1] = 2 * x - 1;
-                    break;
-                case 3:
-                    src[j + 1] = x < .5f ? 1 : -1;
-                    break;
-                default:
-                    src[j + 1] = v.hold[j];
-                }
+                src[j + 1] = modulationWave(int(p[Shape1 + 2 * j]), x, v.hold[j]);
                 float &cv = src[j + 1];
                 if (p[Type1 + j] == 1)
                     cv = std::round(cv * p[LSteps1 + j]) / p[LSteps1 + j];
@@ -1775,9 +1825,18 @@ struct Engine {
             mod[8] = mapped(5);
             src[10] = src[1] + p[CrossL] * (src[2] - src[1]);
             // Solo a single enabled oscillator at full depth. Preserve existing matrix blend behavior.
-            const float env3 = v.pitchContour.tick(p, sr);
+            const float env3 = src[12] = v.monitor[3] = v.aux.tick(p, sr);
+            const float phase = p[Reset3] ? wrap(v.phase3) : wrap(global3 + p[Phase3]);
+            const float held = p[Reset3] ? v.hold3 : float(freeSeed3 >> 8) / 8388608.f - 1;
+            src[13] = v.monitor[2] = modulationWave(int(p[Wave3]), phase, held) *
+                std::min(1.f, v.ms / (.000001f + p[Fade3]));
+            v.phase3 += step3;
+            if (v.phase3 >= 1) {
+                v.phase3 -= 1;
+                v.sampleThird();
+            }
             const float sources[] = {!p[OnL2] ? src[1] : !p[OnL1] ? src[2] : src[10],
-                                     src[1], src[2], amp, env, env3};
+                                     src[1], src[2], amp, env, env3, src[13]};
             auto route=[&](int amount){
                 return sources[int(p[PitchRoute+amount-MixPitch])] * p[amount];
             };
@@ -1787,10 +1846,12 @@ struct Engine {
             src[11] = amp + p[CrossE] * (env - amp);
             float direct[8]{};
             if (p[OnDirect])
-                for (int row = 0; row < 4; row++) {
-                    float f = row == 0 ? amp : row == 1 ? env : src[row - 1];
+                for (int row = 0; row < 6; row++) {
+                    constexpr int signals[] = {4, 3, 1, 2, 12, 13};
+                    float f = src[signals[row]];
+                    int base = row < 4 ? Direct + row * 8 : AuxDirect + (row - 4) * 8;
                     for (int col = 0; col < 8; col++)
-                        direct[col] += p[Direct + row * 8 + col] * f;
+                        direct[col] += p[base + col] * f;
                 }
             if (p[OnMatrix])
                 for (int j = Matrix; j < Fx; j += 3)
@@ -1830,10 +1891,10 @@ struct Engine {
             // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
                           src[1] * (p[Vib] * .65f + pressure * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
-            pitch += p[PitchEnv] * env3;
+            pitch += p[PitchEnv] * sources[int(p[PitchCRoute])];
             pitch += route(MixPitch);
             pitch += velocity * p[VelocityPitch] + position * p[KeyPitch] + controllerPitch;
-            pitch += p[PitchDepth] * (p[PitchSource] == 2 ? env3 : p[PitchSource] ? env : src[1]);
+            pitch += p[PitchDepth] * sources[secondPitchSource(int(p[PitchSource]))];
             float base = 220 / sr * std::exp2((pitch - 69) / 12);
             // Fixed card calibration plus independent, slowly moving VCO offsets.
             if (p[Wander] && --v.countdown <= 0) {
