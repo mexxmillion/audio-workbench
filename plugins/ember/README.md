@@ -1,4 +1,4 @@
-# Ember 1.13.1
+# Ember 1.14.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
@@ -7,6 +7,10 @@ A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and
 Engine.h updates smoothed parameters every 16 samples and on host block boundaries. Effects.h owns the rack and configures its shared coefficients at those updates. Envelope mappings also refresh when a voice starts or changes note. Oscillator phase, audio modulation, envelope progression and effects tails still run at audio rate.
 
 Build the standalone benchmark with `clang++ -O3 -std=c++17 RenderBench.cpp -o bench`. Run `./bench` to time idle, single voice, 12 voices and 12 voices with effects. The voice tests use Init with zero resonance. Run `./bench render.raw` to include every factory preset with automation and save all 20 one-second renders as stereo 48 kHz float32. Compare builds on the same machine with the same compiler flags using `cmp before.raw after.raw`. Timings measure DSP only.
+
+## Front panel
+
+The upper window shows the program number, category and name alongside stereo output peaks in dBFS. Mint segments turn orange at −3 dBFS. Peak marks hold for 650 ms. The knob at the far right controls output gain. The chassis reuses StillRoom’s metal finish, with a separate aluminium control style for the shared sections. The synth models keep their own control shapes. The meter reads the final stereo samples and has no effect on the audio or saved preset.
 
 ## Playing Ember
 

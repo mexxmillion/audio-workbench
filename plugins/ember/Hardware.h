@@ -10,15 +10,22 @@ struct Hardware : LookAndFeel_V4 {
     int family;
     explicit Hardware(int model) : family(model) {}
     Font getComboBoxFont(ComboBox &b) override {
-        return b.getProperties().contains("patch") ? digits(14) : silk(14.f, .015f);
+        return b.getProperties().contains("patch") ? digits(16) : silk(14.f, .015f);
     }
     Label *createSliderTextBox(Slider &s) override {
         auto *label = LookAndFeel_V4::createSliderTextBox(s);
-        label->setFont(digits(12.9f));
+        label->setFont(digits(s.getProperties().contains("master") ? 11.4f : 12.9f));
         label->setBorderSize(BorderSize<int>(0));
         return label;
     }
     void drawComboBox(Graphics &g, int w, int h, bool down, int, int, int, int, ComboBox &box) override {
+        if (box.getProperties().contains("patch")) {
+            g.setColour(phosphor);
+            Path arrow;
+            arrow.addTriangle(w - 15, 12, w - 7, 12, w - 11, 17);
+            g.fillPath(arrow);
+            return;
+        }
         auto r = box.getLocalBounds().toFloat().reduced(1);
         g.setColour(Colour(0xff080809));
         g.fillRoundedRectangle(r, 3);
@@ -74,6 +81,27 @@ struct Hardware : LookAndFeel_V4 {
         disc(r + 1.1f, 1.2f, Colour(0xff090808));
         bevel(r, 0, 0xff847e75, 0xff070608);
         bevel(r * .95f, 0, 0xff424145, 0xff0a0909);
+        if (s.getProperties().contains("master") || family == 4) {
+            // Turned aluminium cap with a dark witness line.
+            bevel(r, 0, 0xffefeee7, 0xff414344);
+            bevel(r * .94f, 0, 0xff565859, 0xffdfddd4);
+            ColourGradient face(Colour(0xfffaf8ef), cx - r, cy - r, Colour(0xff737679), cx + r, cy + r, false);
+            face.addColour(.19, Colour(0xffe1e2df));
+            face.addColour(.33, Colour(0xffa5a7a6));
+            face.addColour(.44, Colour(0xffbdbeba));
+            face.addColour(.56, Colour(0xffeeeae3));
+            face.addColour(.69, Colour(0xffbabbb7));
+            face.addColour(.85, Colour(0xff848785));
+            g.setGradientFill(face);
+            float cap = r * .87f;
+            g.fillEllipse(cx - cap, cy - cap, 2 * cap, 2 * cap);
+            g.setColour(Colours::black.withAlpha(.10f));
+            for (float k = 2; k < cap; k += 1.3f)
+                g.drawEllipse(cx - k, cy - k, 2 * k, 2 * k, .55f);
+            g.setColour(Colour(0xff141719));
+            mark(angle, r * .35f, r * .9f, 2.5f);
+            return;
+        }
         int ribs = metal ? 12 : prophet ? 30 : 44;
         for (int k = 0; k < ribs; k++) {
             float t = tau * k / ribs;

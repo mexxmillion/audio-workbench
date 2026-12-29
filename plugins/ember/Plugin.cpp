@@ -155,7 +155,10 @@ static State::ParameterLayout layout() {
     }
     return l;
 }
+static Font digits(float height);
+#include "HiFi.h"
 struct Instrument : AudioProcessor {
+    OutputPeaks outputPeaks;
     State state{*this, nullptr, "Ember", layout()};
     Engine engine;
     MidiKeyboardState keys;
@@ -215,6 +218,8 @@ struct Instrument : AudioProcessor {
     void prepareToPlay(double sr, int) override {
         capture();
         engine.prepare(float(sr));
+        outputPeaks.read(0);
+        outputPeaks.read(1);
         keys.reset();
         lastVelocity = lastPressure = lastWheel = 0;
         lastBend = 0;
@@ -249,6 +254,7 @@ struct Instrument : AudioProcessor {
             }
         engine.update();
         auto it = midi.begin();
+        float peakL = 0, peakR = 0;
         auto *l = audio.getWritePointer(0);
         auto *r = audio.getWritePointer(1);
         for (int j = 0; j < n; j++) {
@@ -274,7 +280,11 @@ struct Instrument : AudioProcessor {
             engine.render(pair);
             l[j] = pair[0];
             r[j] = pair[1];
+            peakL = std::max(peakL, std::abs(pair[0]));
+            peakR = std::max(peakR, std::abs(pair[1]));
         }
+        outputPeaks.push(0, peakL);
+        outputPeaks.push(1, peakR);
         lastBend = engine.bend;
         lastPressure = roundToInt(engine.pressure * 127);
         lastWheel = roundToInt(engine.wheel * 127);
@@ -383,6 +393,20 @@ struct Skin : Hardware {
         if (b.getProperties().contains("route"))
             return;
         bool on = b.getToggleState();
+        if (b.getProperties().contains("deck")) {
+            g.setColour(Colour(0xff080a0b));
+            g.fillRect(b.getLocalBounds());
+            auto top = down ? 0xff303334 : 0xff66686a;
+            g.setGradientFill(ColourGradient(Colour(top), 0, 1, Colour(0xff242629), 0, r.getBottom(), false));
+            g.fillRect(r);
+            g.setColour(Colours::white.withAlpha(.4f));
+            g.drawHorizontalLine(2, 2, r.getRight() - 1);
+            if (b.getProperties().contains("rocker")) {
+                g.setColour(on ? phosphor : Colour(0xff16191b));
+                g.fillRect(b.getWidth() / 2 - 9, 4, 18, 2);
+            }
+            return;
+        }
         if (b.getProperties().contains("selector")) {
             // Short-travel ivory function key in a recessed well. Its legend is printed on the chassis.
             auto well = Rectangle<float>(6, 5, 24, 23);
@@ -452,6 +476,13 @@ struct Skin : Hardware {
             g.drawFittedText(b.getButtonText() + "  ›", area, Justification::centredLeft, 1);
             return;
         }
+        if (b.getProperties().contains("deck")) {
+            g.setFont(silk(11.6f, .015f));
+            g.setColour(b.isEnabled() ? cream : cream.withAlpha(.48f));
+            g.drawFittedText(b.getButtonText().toUpperCase(), area.translated(0, rocker ? 2 : 0),
+                             Justification::centred, 1);
+            return;
+        }
         if (key) {
             area.removeFromLeft(35);
             g.setColour(b.getToggleState() || hover ? copper : cream);
@@ -461,7 +492,7 @@ struct Skin : Hardware {
         }
         if (b.getToggleState() && b.getProperties().contains("dirtKey")) {
             g.setColour(copper);
-            g.fillRect(area.getCentreX()-17, 3, 34, 2);
+            g.fillRect(area.getCentreX() - 17, 3, 34, 2);
         }
         if (rocker)
             area.removeFromLeft(15);
@@ -557,6 +588,9 @@ struct PerformanceWheel : Component {
 };
 struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
+    StereoDisplay stereo{synth.outputPeaks};
+    Image metal = ImageCache::getFromMemory(BinaryData::Metal_png, BinaryData::Metal_pngSize);
+    String programCaption;
     PerformanceWheel pitchWheel{true, synth.pendingBend}, modWheel{false, synth.pendingMod};
     Skin skin, blue{1}, walnut{2}, orange{3}, neutral{4};
     Skin *skins[5] = {&skin, &blue, &walnut, &orange, &neutral};
@@ -574,6 +608,9 @@ struct Editor : AudioProcessorEditor, private Timer {
         menu.setSelectedId(i + 1, dontSendNotification);
         if (i >= 0)
             info.second = browser.library[i].category;
+        programCaption =
+            (i < 0 ? String("USER") : String(i + 1).paddedLeft('0', 3)) + "   /   " + info.second.toUpperCase();
+        repaint(172, 7, 240, 58);
         browser.updateFields(info.first, info.second);
         browser.selectCurrent();
         browser.repaint();
@@ -852,7 +889,11 @@ struct Editor : AudioProcessorEditor, private Timer {
         };
         fillMenu();
         menu.getProperties().set("patch", true);
-        menu.setColour(ComboBox::textColourId, copper);
+        menu.setColour(ComboBox::textColourId, phosphor);
+        addAndMakeVisible(stereo);
+        controls[Gain].knob.getProperties().set("master", true);
+        for (auto *b : {&init, &undo, &stop, &controls[Bypass].button, &controls[OnArp].button})
+            b->getProperties().set("deck", true);
         menu.setJustificationType(Justification::centred);
         menu.onChange = [this] {
             int i = menu.getSelectedId() - 1;
@@ -953,6 +994,10 @@ struct Editor : AudioProcessorEditor, private Timer {
                 c.knob.setColour(Slider::rotarySliderFillColourId,
                                  (i >= Direct && i < OnA) || i >= KeyMap ? sage : copper);
                 c.sa = std::make_unique<State::SliderAttachment>(s.state, idFor(i), c.knob);
+                if (i == Gain) {
+                    c.knob.textFromValueFunction = [](double v) { return "OUT " + String(v, 1) + "dB"; };
+                    c.knob.updateText();
+                }
                 c.knob.setMouseDragSensitivity((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth ? 270
                                                                                                         : 175);
                 c.knob.setDoubleClickReturnValue(true, preset(9)[i]);
@@ -1273,15 +1318,16 @@ struct Editor : AudioProcessorEditor, private Timer {
             c.label.setVisible(false);
             c.button.setVisible(false);
         }
-        prev.setBounds(204, 18, 34, 29);
-        menu.setBounds(240, 18, 189, 29);
-        next.setBounds(431, 18, 34, 29);
-        init.setBounds(481, 18, 63, 29);
-        undo.setBounds(549, 18, 88, 29);
-        power(OnArp, 657, 18, 92, 29);
-        power(Bypass, 754, 18, 84, 29);
-        stop.setBounds(850, 18, 62, 29);
-        put(Gain, 998, 1, 76, 64, "-");
+        prev.setBounds(179, 22, 23, 29);
+        menu.setBounds(203, 28, 178, 29);
+        next.setBounds(381, 22, 23, 29);
+        stereo.setBounds(414, 15, 271, 42);
+        init.setBounds(700, 26, 46, 29);
+        undo.setBounds(747, 26, 68, 29);
+        power(OnArp, 823, 26, 59, 29);
+        power(Bypass, 883, 26, 55, 29);
+        stop.setBounds(946, 26, 52, 29);
+        put(Gain, 1002, 0, 75, 74, "-");
         int xKey = 22;
         for (int id : panelOrder) {
             int width = id == 3 || id == expressionPage ? 119
@@ -1289,7 +1335,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                         : id == 0 || id == 1 || id == 9 ? 84
                                                         : 92;
             tabs[id].setVisible(true);
-            tabs[id].setBounds(xKey, 69, width, 33);
+            tabs[id].setBounds(xKey, 74, width, 33);
             tabs[id].setToggleState(page == id, dontSendNotification);
             xKey += width;
         }
@@ -1672,13 +1718,19 @@ struct Editor : AudioProcessorEditor, private Timer {
                     x -= 44;
                     width += 44;
                 }
-                if (j == 5) width += 38;
-                if (j == 6 || j == 7) x += 38;
-                if (j == 8) { x += 38; width -= 38; }
+                if (j == 5)
+                    width += 38;
+                if (j == 6 || j == 7)
+                    x += 38;
+                if (j == 8) {
+                    x += 38;
+                    width -= 38;
+                }
                 box(x, y, width, 155, section[j]);
                 power(OnDirt + j, x + width - 70, y + 7);
                 int n = start[j + 1] - start[j], w = (width - 12) / n;
-                if (j == 5) w = 64;
+                if (j == 5)
+                    w = 64;
                 for (int i = 0; i < n; i++) {
                     int idx = start[j] + i;
                     if (j == 6 && value(EchoEngine))
@@ -1723,27 +1775,43 @@ struct Editor : AudioProcessorEditor, private Timer {
     void paint(Graphics &g) override {
         g.fillAll(Colour(0xff101011));
         g.drawImage(panel, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
-        g.setColour(Colour(0x56121110));
-        g.fillRect(20, 0, 1060, getHeight());
-        g.setColour(Colour(0x53100e0d));
-        g.fillRect(20, 62, 1060, 46);
-        for (int y : {62, 107}) {
+        g.drawImage(metal, 20, 0, 1060, 740, 0, 0, metal.getWidth(), metal.getHeight());
+        g.setColour(Colour(0x3d0d1013));
+        g.fillRect(20, 108, 1060, 632);
+        g.setColour(Colour(0x8508090a));
+        g.fillRect(20, 73, 1060, 35);
+        for (int y : {72, 107}) {
             g.setColour(Colour(0xff070707));
             g.drawHorizontalLine(y, 20, 1080);
             g.setColour(Colour(0x42ffffff));
             g.drawHorizontalLine(y + 1, 20, 1080);
         }
-        // Inset program display surround and bank separators.
-        g.setColour(Colour(0xff635f58));
-        g.fillRoundedRectangle(201, 15, 267, 36, 3);
-        g.setColour(Colour(0xff0c0c0c));
-        g.fillRoundedRectangle(201, 14, 267, 36, 3);
+        // Recessed smoked glass with a narrow polished lower lip.
+        g.setColour(Colour(0xff757879));
+        g.fillRoundedRectangle(171, 9, 519, 57, 4);
+        g.setColour(Colour(0xff050607));
+        g.fillRoundedRectangle(171, 8, 519, 57, 4);
+        ColourGradient glass(Colour(0xff172325), 0, 10, Colour(0xff071010), 0, 62, false);
+        glass.addColour(.48, Colour(0xff0b1617));
+        glass.addColour(.5, Colour(0xff060f0f));
+        g.setGradientFill(glass);
+        g.fillRoundedRectangle(174, 11, 513, 51, 2);
+        g.setColour(phosphor.withAlpha(.25f));
+        g.drawVerticalLine(409, 17, 56);
+        g.setColour(phosphor.withAlpha(.8f));
+        g.setFont(digits(10.8f));
+        g.drawFittedText(programCaption, 205, 14, 167, 15, Justification::centred, 1);
+        g.setFont(silk(10.4f, .12f));
+        g.setColour(cream);
+        g.drawText("MEMORY", 700, 8, 115, 17, Justification::centred);
+        g.drawText("FUNCTION", 823, 8, 115, 17, Justification::centred);
+        g.drawText("MIDI", 946, 8, 52, 17, Justification::centred);
         for (int id : {expressionPage, 2, 5, 10}) {
             int x = tabs[id].getX();
             g.setColour(Colour(0x99090909));
-            g.drawVerticalLine(x, 71, 100);
+            g.drawVerticalLine(x, 77, 103);
             g.setColour(Colour(0x30ffffff));
-            g.drawVerticalLine(x + 1, 71, 100);
+            g.drawVerticalLine(x + 1, 77, 103);
         }
         auto text = [&](String str, int x, int y, int w, int h, float size, Colour color, bool center = true) {
             g.setColour(color);
@@ -1753,19 +1821,19 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.setColour(copper);
         for (int i = 0; i < 3; i++) {
             Path p;
-            float x = 34 + i * 14;
-            p.startNewSubPath(x, 47);
+            float x = 30 + i * 10;
+            p.startNewSubPath(x, 45);
             p.lineTo(x + 6, 29);
-            p.lineTo(x + 20, 16);
-            p.lineTo(x + 14, 34);
+            p.lineTo(x + 15, 18);
+            p.lineTo(x + 9, 34);
             p.closeSubPath();
             g.fillPath(p);
         }
-        g.setFont(Font(FontOptions("Avenir Next", "Heavy Italic", 27.f)).withExtraKerningFactor(.055f));
+        g.setFont(Font(FontOptions("Avenir Next", "Heavy Italic", 25.f)).withExtraKerningFactor(.055f));
         g.setColour(cream);
-        g.drawFittedText("EMBER", 88, 9, 106, 30, Justification::centred, 1);
+        g.drawFittedText("EMBER", 65, 16, 100, 30, Justification::centred, 1);
         g.setFont(silk(9.8f, .23f));
-        g.drawFittedText("COPPER SOUND", 88, 37, 106, 14, Justification::centred, 1);
+        g.drawFittedText("COPPER SOUND", 30, 46, 136, 14, Justification::centred, 1);
         g.setColour(Colour(0x46000000));
         g.fillRect(21, 626, 1058, 114);
         g.setColour(Colour(0xff080808));
@@ -1783,7 +1851,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                     text(j ? "SYNC 2" : "SYNC 1", 197 + j * 65, 638, 65, 20, 12, cream);
                     text(controls[Clock1 + j].choice.getText(), 197 + j * 65, 663, 65, 30, 14, copper);
                 }
-        text("OUTPUT", 920, 14, 75, 35, 12, cream);
+
         for (auto &card : plates) {
             // Printed section rules on a continuous faceplate.
             int x = card.x + 12, y = card.y + 20;
@@ -1912,7 +1980,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 drawStage(2, peak, knee, sustain, 1);
                 env.lineTo(rest, 521 - 54 * sustain);
                 drawStage(0, rest, x + 171, 0, sustain);
-                display(env, x, 459, 177, 70, copper);
+                display(env, x, 459, 177, 70, phosphor);
             }
         }
         if (page == expressionPage) {

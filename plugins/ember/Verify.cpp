@@ -185,6 +185,30 @@ int main() {
         output.truncate();
         PNGImageFormat().writeImageToStream(image, output);
     };
+    {
+        AudioBuffer<float> output(2, 512);
+        MidiBuffer notes;
+        for (int note : {48, 55, 62, 67})
+            notes.addEvent(MidiMessage::noteOn(1, note, .85f), 0);
+        for (int i = 0; i < 18; ++i)
+            synth.processBlock(output, notes);
+        ed.timerCallback();
+        auto now = ed.stereo.last + 33;
+        ed.stereo.sample(now);
+        CHECK(ed.stereo.channels[0].level > -48 && ed.stereo.channels[1].level > -48);
+        snap("HiFi.png");
+        ed.stereo.sample(now + 300);
+        CHECK(ed.stereo.channels[0].peak > ed.stereo.channels[0].level);
+        ed.stereo.sample(now + 3000);
+        CHECK(ed.stereo.channels[0].peak == -60);
+        synth.outputPeaks.push(0, .95f);
+        synth.outputPeaks.push(0, .42f);
+        synth.outputPeaks.push(1, .1f);
+        ed.stereo.sample(now + 3040);
+        CHECK(ed.stereo.channels[0].level > -1 && std::abs(ed.stereo.channels[1].level + 20) < .01f);
+        ed.stereo.sample(now + 6040);
+        synth.reset();
+    }
     for (int j : {0, 1, 2, 3, 4, 5, 6, 7}) {
         CHECK(ed.tabs[j].isVisible());
         ed.tabs[j].onClick();
