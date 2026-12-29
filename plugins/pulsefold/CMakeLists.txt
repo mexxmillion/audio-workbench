@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Pulsefold VERSION 1.5.0)
+project(Pulsefold VERSION 1.6.0)
 set(CMAKE_CXX_STANDARD 17)
 add_subdirectory("${JUCE_PATH}" juce)
 juce_add_plugin(Pulsefold COMPANY_NAME "Phase Loom" BUNDLE_ID audio.phaseloom.pulsefold PLUGIN_MANUFACTURER_CODE PhLm PLUGIN_CODE Pfld VST3_AUTO_MANIFEST FALSE FORMATS AU VST3 PRODUCT_NAME Pulsefold)

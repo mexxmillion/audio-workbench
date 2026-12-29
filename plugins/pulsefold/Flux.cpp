@@ -32,7 +32,7 @@ struct Pulse:AudioProcessor{
  param("Env Amount",-100,100,14);param("Env Rise ms",1,150,8);param("Env Fall ms",10,800,130);
  pct("Drive",9);pct("Exciter Air",8);param("Chorus Rate Hz",.05,6,.35);pct("Chorus Width",55);pct("Chorus Mix",7);
  list("Delay Time L",rates,4);list("Delay Time R",rates,5);pct("Delay Feedback",32);pct("Delay Tone",65);pct("Delay Mix",10);
- pct("Reverb Size",54);pct("Reverb Damping",50);pct("Reverb Mix",8);param("Input dB",-24,12,0);pct("Master Mix",84);param("Out dB",-24,12,-1);
+ pct("Reverb Size",54);pct("Reverb Damping",50);pct("Reverb Mix",8);param("Input dB",-24,12,0);pct("Master Mix",100);param("Out dB",-24,12,-1);
  pct("X",50);pct("Y",50);list("X axis",targets,1);list("Y axis",targets,6);
  for(int l=0;l<3;l++){
  String s="Lane "+String(l+1)+" ";
@@ -55,7 +55,7 @@ struct Pulse:AudioProcessor{
  float v(int i)const{return p[i]->get();}
  void set(int i,float a){auto q=p[i];q->beginChangeGesture();q->setValueNotifyingHost(q->convertTo0to1(a));q->endChangeGesture();}
  void load(int k){
- preset=k;
+ setTitle({});preset=k;
  for(int i=0;i<(int)p.size();i++)set(i,p[i]->convertFrom0to1(static_cast<AudioProcessorParameter*>(p[i])->getDefaultValue()));
  for(int l=0;l<3;l++){int b=Base+l*Stride;
  if(k==1){set(b+Rate,3);set(b+Length,12);set(b+Swing,0);set(b+H,8);set(b+R,52);for(int i=0;i<15;i++)set(b+Ties+i,i%3==0);}
@@ -76,8 +76,50 @@ struct Pulse:AudioProcessor{
  double getTailLengthSeconds()const override{return 30;}
  int getNumPrograms()override{return 1;}int getCurrentProgram()override{return 0;}void setCurrentProgram(int)override{}const String getProgramName(int)override{return {};}void changeProgramName(int,const String&)override{}
  bool hasEditor()const override{return true;}AudioProcessorEditor* createEditor()override;
- void getStateInformation(MemoryBlock& m)override{MemoryOutputStream s(m,false);s.writeInt(preset);for(auto q:p)s.writeFloat(q->convertTo0to1(q->get()));}
- void setStateInformation(const void* d,int n)override{if(n!=4*(p.size()+1)&&n!=4*(Power+1)&&n!=4*(Alt+1)&&n!=4*(Chance+1)&&n!=4*(Extra+1))return;MemoryInputStream s(d,n,false);preset=jlimit(0,patches.size()-1,s.readInt());for(int i=0;i<Total;i++){auto q=p[i];if(s.isExhausted()){if(i>=Power){q->setValueNotifyingHost(static_cast<AudioProcessorParameter*>(q)->getDefaultValue());continue;}if(i>=Chance){q->setValueNotifyingHost(i<Alt?1:i<Slide?.5f:0);continue;}q->setValueNotifyingHost((i-Extra)%3==0&&v(Base+((i-Extra)/3)*Stride)==3?1:0);continue;}float a=s.readFloat();if(n<=4*(Power+1)&&options[i].size()==destinations)a*=9.f/(destinations-1);if(isfinite(a))q->setValueNotifyingHost(unit(a));}}
+ CriticalSection titleLock;
+ String userTitle;
+ String title(){const ScopedLock lock(titleLock);return userTitle;}
+ void setTitle(String t){const ScopedLock lock(titleLock);userTitle=t;}
+ static constexpr int payload=4*(Total+1);
+ void writeValues(OutputStream& s){
+  s.writeInt(preset);
+  for(auto q:p)s.writeFloat(q->convertTo0to1(q->get()));
+ }
+ void getStateInformation(MemoryBlock& m)override{
+  MemoryOutputStream s(m,false);writeValues(s);
+  auto name=title();if(name.isNotEmpty())s.writeString(name);
+ }
+ bool saveSound(const File& file){
+  MemoryOutputStream stream;
+  stream.writeString("Pulsefold/1");writeValues(stream);
+  if(!file.replaceWithData(stream.getData(),stream.getDataSize()))return false;
+  setTitle(file.getFileNameWithoutExtension());updateHostDisplay();return true;
+ }
+ bool loadSound(const File& file){
+  MemoryBlock bytes;
+  if(file.getSize()!=payload+12||!file.loadFileAsData(bytes)||bytes.getSize()!=payload+12)return false;
+  MemoryInputStream stream(bytes,false);
+  if(stream.readString()!="Pulsefold/1"||stream.getPosition()!=12)return false;
+  int index=stream.readInt();
+  if(!isPositiveAndBelow(index,patches.size()))return false;
+  array<float,Total> values;
+  for(auto& value:values){
+   value=stream.readFloat();
+   if(!isfinite(value)||value<0||value>1)return false;
+  }
+  preset=index;
+  for(int i=0;i<Total;i++)set(i,p[i]->convertFrom0to1(values[i]));
+  setTitle(file.getFileNameWithoutExtension());updateHostDisplay();return true;
+ }
+ void setStateInformation(const void* d,int n)override{
+ String name;
+ if(n>payload&&n<=payload+1024){
+  name=String::fromUTF8(static_cast<const char*>(d)+payload,n-payload);
+  n=payload;
+ }
+ if(n!=payload&&n!=4*(Power+1)&&n!=4*(Alt+1)&&n!=4*(Chance+1)&&n!=4*(Extra+1))return;
+ setTitle(name);
+ MemoryInputStream s(d,n,false);preset=jlimit(0,patches.size()-1,s.readInt());for(int i=0;i<Total;i++){auto q=p[i];if(s.isExhausted()){if(i>=Power){q->setValueNotifyingHost(static_cast<AudioProcessorParameter*>(q)->getDefaultValue());continue;}if(i>=Chance){q->setValueNotifyingHost(i<Alt?1:i<Slide?.5f:0);continue;}q->setValueNotifyingHost((i-Extra)%3==0&&v(Base+((i-Extra)/3)*Stride)==3?1:0);continue;}float a=s.readFloat();if(n<=4*(Power+1)&&options[i].size()==destinations)a*=9.f/(destinations-1);if(isfinite(a))q->setValueNotifyingHost(unit(a));}}
  bool isBusesLayoutSupported(const BusesLayout& l)const override{return l.getMainInputChannelSet()==l.getMainOutputChannelSet()&&(l.getMainOutputChannelSet()==AudioChannelSet::mono()||l.getMainOutputChannelSet()==AudioChannelSet::stereo());}
  struct SV{float a=0,b=0;
  float run(float x,float g,float k,int t){
@@ -229,13 +271,15 @@ struct Panel:AudioProcessorEditor,Timer{
  float previousPeak=-1;
  void timerCallback()override{
  int view=((((f.preset.load()*3+lane)*6+page)*4+tool)*2+int(stacked))*4+2*int(undo[lane].empty())+int(redo[lane].empty());
- bool refresh=view!=previousView;
+ auto title=f.title();
+ bool refresh=view!=previousView||title!=shownTitle;
+ shownTitle=title;
  previousView=view;
  for(int i=0;i<Total;i++){float next=f.v(i);if(next!=shown[i]){shown[i]=next;refresh=true;}}
  if(refresh)repaint();
  else{
  float peak=roundf(f.meter.load()*260);
- if(peak!=previousPeak){previousPeak=peak;repaint(860,26,124,16);}
+ if(peak!=previousPeak){previousPeak=peak;repaint(860,44,124,14);}
  for(int l=0;l<3;l++){int pos=f.head[l]+16*int(f.backwards[l]);if(pos!=previousHead[l]){previousHead[l]=pos;if(stacked||l==lane)repaint(23,485,954,192);}}
  }
  }
@@ -305,10 +349,11 @@ struct Panel:AudioProcessorEditor,Timer{
  for(float x:{9.f,991.f})for(float y:{9.f,713.f}){
  Box bolt(x-5,y-5,10,10);grad(bolt,paper,Colour(0xff958c81));g.fillEllipse(bolt);
  g.setColour(dim);g.drawEllipse(bolt,.6f);g.drawLine(x-3,y,x+3,y,1.3);g.drawLine(x,y-3,x,y+3,1.3);}
- btn({305,17,32,35},501,"<",mint);btn({340,17,188,35},500,patches[f.preset.load()]+"   ▾",ink);btn({531,17,32,35},502,">",mint);
+ btn({305,17,32,35},501,"<",mint);auto name=f.title();btn({340,17,188,35},500,(name.isEmpty()?patches[f.preset.load()]:name)+"   ▾",ink);btn({531,17,32,35},502,">",mint);
  powerKey(575,22,PG,"Gate",59);powerKey(637,22,PP,"Pan",56);
  powerKey(696,22,PX,"X",41);powerKey(740,22,PY,"Y",41);powerKey(784,22,PM,"Master",73);
- rect({866,30,113,8},Colour(0xffb4a99b),3);rect({866,30,113*unit(f.meter.load()),8},f.meter>=1?Colours::red:mint,3);
+ btn({865,13,56,30},503,"Save",ink);btn({924,13,56,30},504,"Load",ink);
+ rect({866,47,113,6},Colour(0xffb4a99b),3);rect({866,47,113*unit(f.meter.load()),6},f.meter>=1?Colours::red:mint,3);
  if(matrix){
  frame({16,68,968,260});
  auto header=[&](float x,float w,String t){label({x,74,w,25},t,dim,12,true);};
@@ -512,12 +557,45 @@ struct Panel:AudioProcessorEditor,Timer{
  next=old+((old<delta||(old<=100-delta&&rng.nextBool()))?delta:-delta);}
  f.set(id,next);}
  }
- void selectPreset(int k){for(auto& h:undo)h.clear();for(auto& h:redo)h.clear();f.load(k);}
+ String shownTitle;
+ unique_ptr<FileChooser> chooser;
+ File folder=File::getSpecialLocation(File::userMusicDirectory).getChildFile("Phase Loom/Pulsefold");
+ void clearHistory(){for(auto& h:undo)h.clear();for(auto& h:redo)h.clear();}
+ void selectPreset(int k){clearHistory();f.load(k);repaint();}
+ void browse(bool saving){
+  if(!folder.isDirectory()&&folder.createDirectory().failed())
+   folder=File::getSpecialLocation(File::userHomeDirectory);
+  auto name=f.title();
+  auto start=saving?folder.getChildFile((name.isEmpty()?String("My Sound"):name)+".pulsefold"):folder;
+  chooser=make_unique<FileChooser>(saving?"Save Pulsefold preset":"Load Pulsefold preset",start,"*.pulsefold");
+  int flags=FileBrowserComponent::canSelectFiles|(saving?
+   FileBrowserComponent::saveMode|FileBrowserComponent::warnAboutOverwriting:FileBrowserComponent::openMode);
+  chooser->launchAsync(flags,[safe=Component::SafePointer<Panel>(this),saving](const FileChooser& dialog){
+   auto file=dialog.getResult();if(!safe||file==File{})return;
+   if(saving&&!file.hasFileExtension("pulsefold")){
+    file=file.getSiblingFile(file.getFileName()+".pulsefold");
+    if(file.exists()){
+     AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Preset already exists","Select the existing file to replace it.");
+     return;
+    }
+   }
+   bool ok=saving?safe->f.saveSound(file):safe->f.loadSound(file);
+   if(!ok){
+    AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,saving?"Could not save preset":"Could not load preset",
+     saving?"Choose a writable folder and try again.":"Choose a valid Pulsefold preset. Your current sound is unchanged.");
+    return;
+   }
+   safe->folder=file.getParentDirectory();
+   if(!saving)safe->clearHistory();
+   safe->repaint();
+  });
+ }
  void mouseDown(const MouseEvent& e)override{
  active=-1;previous=-1;
  for(auto hit:hits)if(hit.first.contains(e.position)){
  int id=hit.second;
- if(id==630){matrix=!matrix;repaint();}
+ if(id==503||id==504)browse(id==503);
+ else if(id==630){matrix=!matrix;repaint();}
  else if(id>=Power&&id<Second){f.set(id,1-f.v(id));repaint();}
  else if(id==500||(id<500&&f.options[id].size())){
  PopupMenu m;auto& choices=id==500?patches:f.options[id];if(choices.size()==destinations){
@@ -526,7 +604,7 @@ struct Panel:AudioProcessorEditor,Timer{
  auto section=[&](String title,initializer_list<int> ids){m.addSectionHeader(title);for(int k:ids)add(m,k);};
  section("Filter + follower",{1,8,12,18});section("Dynamics + stereo",{2,3,4,9});m.addColumnBreak();
  section("Chorus",{5,13,14});section("Delay",{6,10,11});section("Reverb",{7,15,16});section("Output",{17});
- }else for(int i=0;i<choices.size();i++)m.addItem(i+1,choices[i],true,i==(id==500?f.preset.load():int(f.v(id))));
+ }else for(int i=0;i<choices.size();i++)m.addItem(i+1,choices[i],true,id==500?(f.title().isEmpty()&&i==f.preset.load()):i==int(f.v(id)));
  m.showMenuAsync(PopupMenu::Options().withTargetScreenArea(localAreaToGlobal(hit.first.toNearestInt())),[safe=Component::SafePointer<Panel>(this),id](int i){if(safe&&i){if(id==500)safe->selectPreset(i-1);else safe->f.set(id,i-1);}});}
  else if(id==501||id==502)selectPreset((f.preset+patches.size()+(id==501?-1:1))%patches.size());
  else if(id>=520&&id<=522)lane=id-520;

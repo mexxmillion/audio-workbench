@@ -1,9 +1,9 @@
 #include "Flux.cpp"
 int main(){
  ScopedJuceInitialiser_GUI gui;
- Pulse p; MidiBuffer m;
+ Pulse p; MidiBuffer m; if(p.v(Mix)!=100)return 6;
  for(int rate:{44100,48000,96000})for(int k=0;k<patches.size();k++){
- p.load(k);p.prepareToPlay(rate,257);
+ p.load(k);if(p.v(Mix)!=100)return 7;p.prepareToPlay(rate,257);
  MemoryBlock state,copy;p.getStateInformation(state);p.set(X,0);p.setStateInformation(state.getData(),state.getSize());p.getStateInformation(copy);if(copy!=state)return 1;
  AudioBuffer<float> b(2,257);
  float pk=0,diff=0;
@@ -18,6 +18,25 @@ int main(){
  p.load(0);Panel ed(p);
  auto check=[&](bool ok,int line){if(!ok){cerr<<"failed "<<line<<endl;exit(5);}};
  #define VERIFY(x) check((x),__LINE__)
+ {
+ TemporaryFile tmp(".pulsefold");
+ auto file=tmp.getFile();
+ p.load(3);p.set(Mix,37);p.set(Base+Steps+5,21);p.set(Second,12);p.set(PD,0);p.set(Timing+11,47);
+ VERIFY(p.saveSound(file));
+ MemoryBlock saved;p.getStateInformation(saved);
+ p.load(0);VERIFY(p.title().isEmpty());VERIFY(p.loadSound(file));
+ MemoryBlock restored;p.getStateInformation(restored);VERIFY(saved==restored);
+ p.load(4);p.setStateInformation(saved.getData(),saved.getSize());
+ VERIFY(p.title()==file.getFileNameWithoutExtension()&&p.v(Mix)==37&&p.v(Second)==12&&!p.v(PD));
+ VERIFY(p.v(Base+Steps+5)==21&&p.v(Timing+11)==47);
+ p.set(Mix,84);VERIFY(p.saveSound(file));p.load(0);VERIFY(p.loadSound(file)&&p.v(Mix)==84);
+ MemoryBlock damaged;VERIFY(file.loadFileAsData(damaged));
+ memset(static_cast<char*>(damaged.getData())+damaged.getSize()-4,255,4);
+ VERIFY(file.replaceWithData(damaged.getData(),damaged.getSize()));
+ p.load(1);VERIFY(!p.loadSound(file)&&p.v(Mix)==100&&p.preset==1);
+ VERIFY(file.replaceWithText("invalid"));VERIFY(!p.loadSound(file));
+ p.load(0);
+ }
  auto drag=[&](int tool,int a,int b,bool right=false){
  ed.tool=tool;ed.active=540;ed.previous=-1;ed.saveEdit();
  ed.stroke(58+58.75*a,643,right);ed.stroke(58+58.75*b,495,right);};

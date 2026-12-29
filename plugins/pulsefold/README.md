@@ -1,6 +1,12 @@
-# Pulsefold 1.5  /  Phase Loom
+# Pulsefold 1.6  /  Phase Loom
 
 In Ableton Live, search Plug-ins for Pulsefold. Choose VST3 or AU and place it after an instrument or on an audio track. If missing, rescan in Settings → Plug-Ins with the corresponding format enabled. This build runs natively on Apple Silicon. The ZIP is a backup of the locally signed plug-ins.
+
+## Save and load sounds
+
+Use **Save** above the meter to name a .pulsefold file. Use **Load** to open one in either AU or VST3. The starting folder is ~/Music/Phase Loom/Pulsefold. You can choose another location. Saving a new name makes a copy. Choose an existing file and confirm to replace it.
+
+Each file includes all three lanes, step details, matrix routes, power switches, XY position and effect settings. The top display shows the filename after saving or loading. The arrows and dropdown still select factory presets. Save edits before switching sounds. New instances and factory presets start at 100% Master Mix. Custom presets and existing sessions recall their saved value.
 
 ## Power and modulation
 
