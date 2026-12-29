@@ -72,7 +72,7 @@ struct PresetBrowser : Component, ListBoxModel {
         addAndMakeVisible(status);
         status.setColour(Label::textColourId, sage);
         status.setJustificationType(Justification::centredLeft);
-        status.setFont(Font(FontOptions(14.f)));
+        status.setFont(silk(14.f,.01f));
         addAndMakeVisible(list);
         list.setColour(ListBox::backgroundColourId, ink);
         list.setRowHeight(34);
@@ -120,7 +120,7 @@ struct PresetBrowser : Component, ListBoxModel {
             return false;
         auto doc = JSON::parse(f.loadFileAsString());
         if (!doc.isObject() || !doc["name"].isString() || !doc["category"].isString() || !doc["version"].isInt() ||
-            doc["format"].toString() != "EmberPreset" || (int(doc["version"]) != 1 && int(doc["version"]) != 2))
+            doc["format"].toString() != "EmberPreset" || (int(doc["version"]) < 1 || int(doc["version"]) > 3))
             return false;
         SoundEntry item;
         item.file = f;
@@ -132,7 +132,7 @@ struct PresetBrowser : Component, ListBoxModel {
         if (!values.isObject())
             return false;
         for (int i = 0; i < Count; i++) {
-            if (i >= PitchDepth && int(doc["version"]) == 1) {
+            if ((i >= PitchDepth && int(doc["version"]) == 1) || (i>=PressureCut && int(doc["version"])<3)) {
                 item.data[i] = specs[i].init;
                 continue;
             }
@@ -208,7 +208,7 @@ struct PresetBrowser : Component, ListBoxModel {
             f = root.getNonexistentChildFile(File::createLegalFileName(name), ".ember", true);
         var doc(new DynamicObject()), values(new DynamicObject());
         doc.getDynamicObject()->setProperty("format", "EmberPreset");
-        doc.getDynamicObject()->setProperty("version", 2);
+        doc.getDynamicObject()->setProperty("version", 3);
         doc.getDynamicObject()->setProperty("name", name);
         doc.getDynamicObject()->setProperty("category", category);
         for (int i = 0; i < Count; i++)
@@ -312,10 +312,10 @@ struct PresetBrowser : Component, ListBoxModel {
             g.setColour(sage);
             g.fillEllipse(12, 14, 7, 7);
         }
-        g.setFont(Font(FontOptions(15.f, Font::bold)));
+        g.setFont(silk(15.f,.01f));
         g.setColour(selected ? copper : cream);
         g.drawText(item.name, 28, 0, w - 225, h, Justification::centredLeft);
-        g.setFont(Font(FontOptions(14.f)));
+        g.setFont(silk(14.f,.01f));
         g.setColour(Colour(0xffd3c8b9));
         g.drawText(item.category, w - 182, 0, 91, h, Justification::centredLeft);
         g.setColour(item.factory < 0 ? sage : Colour(0xffaea7a0));
@@ -348,7 +348,7 @@ struct PresetBrowser : Component, ListBoxModel {
         plate(730, 328);
         auto label = [&](String t, int x, int y, int w, Colour col, float size = 14.f) {
             g.setColour(col);
-            g.setFont(Font(FontOptions(size, Font::bold)));
+            g.setFont(silk(size,.025f));
             g.drawText(t, x, y, w, 26, Justification::centredLeft);
         };
         label("CATEGORY", 17, 10, 142, copper, 16);

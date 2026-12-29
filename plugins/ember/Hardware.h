@@ -1,8 +1,23 @@
+// Lettering is sized by role. Keep readouts aligned as the value changes.
+static Font silk(float height, float spacing = .05f) {
+    return Font(FontOptions("Avenir Next", "Demi Bold", height)).withExtraKerningFactor(spacing);
+}
+static Font digits(float height) {
+    return Font(FontOptions("Menlo", height, Font::plain));
+}
 // Hardware families are assigned per control at layout time.
 struct Hardware : LookAndFeel_V4 {
     int family;
     explicit Hardware(int model) : family(model) {}
-    Font getComboBoxFont(ComboBox &) override { return Font(FontOptions(12.5f, Font::bold)); }
+    Font getComboBoxFont(ComboBox &b) override {
+        return b.getProperties().contains("patch") ? digits(14) : silk(14.f, .015f);
+    }
+    Label *createSliderTextBox(Slider &s) override {
+        auto *label = LookAndFeel_V4::createSliderTextBox(s);
+        label->setFont(digits(12.9f));
+        label->setBorderSize(BorderSize<int>(0));
+        return label;
+    }
     void drawComboBox(Graphics &g, int w, int h, bool down, int, int, int, int, ComboBox &box) override {
         auto r = box.getLocalBounds().toFloat().reduced(1);
         g.setColour(Colour(0xff080809));
@@ -10,10 +25,10 @@ struct Hardware : LookAndFeel_V4 {
         g.setColour(Colour(0xff706a61));
         g.drawHorizontalLine(h - 1, 2, w - 2);
         r = r.reduced(1);
-        g.setGradientFill(ColourGradient(Colour(0xff101012), 0, 2, Colour(0xff28282a), 0, h, false));
+        g.setGradientFill(ColourGradient(Colour(0xff101012), 0, 2, Colour(0xff1a1919), 0, h, false));
         g.fillRoundedRectangle(r, 2);
         Path arrow;
-        arrow.addTriangle(w - 20, h * .44f, w - 10, h * .44f, w - 15, h * .64f);
+        arrow.addTriangle(w - 16, h * .44f, w - 9, h * .44f, w - 12.5f, h * .59f);
         g.setColour(down ? cream : copper);
         g.fillPath(arrow);
     }
@@ -39,17 +54,17 @@ struct Hardware : LookAndFeel_V4 {
                                              cx + radius * .3f, cy + radius + dy, false));
             g.fillEllipse(cx - radius, cy - radius + dy, 2 * radius, 2 * radius);
         };
-        int n = big ? 40 : R < 21 ? 10 : 20;
+        int n = big ? 20 : R < 21 ? 8 : 10;
         if (s.getInterval() == 1 && s.getMaximum() - s.getMinimum() == 4)
             n = 4;
         for (int k = 0; k <= n; k++) {
-            bool major = n == 4 || k % (n == 40 ? 4 : 2) == 0;
+            bool major = n == 4 || k % (n == 20 ? 5 : n == 10 ? 5 : 2) == 0;
             float a = start + (end - start) * k / n;
-            g.setColour(cream.withAlpha(major ? .91f : .55f));
+            g.setColour(cream.withAlpha(major ? .91f : .68f));
             if (prophet && major)
                 dot(a, .965f * R, big ? 1.9f : 1.15f, cream);
             else
-                mark(a, R * (major ? .835f : .90f), R, major ? 1.45f : .85f);
+                mark(a, R * (major ? .835f : .90f), R, major ? 1.85f : 1.12f);
         }
         if (s.getMinimum() < 0 && s.getMaximum() == -s.getMinimum())
             dot((start + end) / 2, R, 1.7f, colour);

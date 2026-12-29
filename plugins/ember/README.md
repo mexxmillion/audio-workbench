@@ -1,14 +1,24 @@
-# Ember 1.9.1
+# Ember 1.10.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
+## Playing Ember
+
+Six panel keys open Sound, Expression, Analog, Arp & LFO, Effects and Presets. The Advanced menu holds Voice details, Signal & HPF, Modulation, Matrix, MIDI maps and Space FX.
+
+On **Expression**, strike a key and watch the velocity meter. Turn Amp level up for more difference between soft and hard notes. Cutoff is bipolar around velocity 64. Filter env changes the envelope depth on softer notes. Press into a held key to test **channel aftertouch**. Set Vibrato, Cutoff or Amp level in that row. The wheel has separate Vibrato and Cutoff depths. LFO 1 is shared with other routes. Dragging a vibrato depth enables it.
+
+Meters display the last note velocity, channel pressure and CC 1 on a 0–127 scale. Links beneath them open additional active matrix assignments and the analog amp envelope plus wheel path. These depths add together. Use Advanced → MIDI maps for per-stage velocity and key tracking.
+
+On **Analog**, adjust voice pairing, VCO spread, pitch wander, phase reset, drift, tolerance and stereo position. Filter circuit controls apply to the D Series.
+
 ## Pitch modulation and mixer controls
 
-On Sound, use Pitch mod below the AMP graph or open Voice for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are on Arp & LFO. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
+On Sound, use Pitch mod below the AMP graph or open Advanced → Voice details for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are on Arp & LFO. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
-Version 1.8 patches and sessions load with zero pitch depth. Newly saved .ember files use format 2 to store the two extra parameters and need Ember 1.9 or later.
+Version 1.8 patches and sessions load with zero pitch depth. Ember 1.10 reads preset formats 1 and 2 with the four new controller depths at zero. New .ember files use format 3 and need Ember 1.10 or later.
 
 ## Presets
 
@@ -30,19 +40,19 @@ Choose Digital in the oscillator menu. Each oscillator has its own tuning, level
 
 The mixer menu adds Tube (asymmetric drive), Ring (blend the A and B product with their sum) and Fold (triangle wavefolding). Ring needs both sources audible for a fully wet signal. For host automation Digital bank overrides the original oscillator bank, and Mixer extension overrides the original mixer. This preserves the original choice ranges.
 
-Use Signal to edit the HPF / feedback selector below the Sound mixer. Bypass leaves the new stage out. Pre and Bite process the mixer before the main filter, while Post follows the main filter. The bipolar depth uses the filter envelope. Bite adds saturation and two different resonance colors. Feedback returns a limited copy of the previous oversample to the mixer. It can operate alongside D Overdrive's own feedback. Start low.
+Use Advanced → Signal & HPF to edit the HPF / feedback selector below the Sound mixer. Bypass leaves the new stage out. Pre and Bite process the mixer before the main filter, while Post follows the main filter. The bipolar depth uses the filter envelope. Bite adds saturation and two different resonance colors. Feedback returns a limited copy of the previous oversample to the mixer. It can operate alongside D Overdrive's own feedback. Start low.
 
 ## Space
 
 Echo and Reverb have independent engine selectors. New patches use TideEcho II and MoonHall II. The processors and preset data are adapted from the Soundings II source in this repository. They run inside Ember, with echo feeding reverb before master processing. Both offer 32 controls and 16 presets each. Loading an FX preset enables that processor and the rack. Effects provides quick controls. Use Free sync for manual time. Synced pulse gates follow the host beat position when the transport provides it. The delay buffers cap the longest times at approximately 6.2 seconds for echo and 4.2 seconds for reverb pre-delay.
 
-Sessions from before 1.7 restore Classic echo and reverb with the new HPF bypassed. Select the newer engine on Space to opt in. Existing mix, room size and motion controls are shared where applicable. Other detailed parameters keep separate settings. Switching circuits during playback can create a transient. The digital and nonlinear models use 2x processing and extreme settings can still alias.
+Sessions from before 1.7 restore Classic echo and reverb with the new HPF bypassed. Select the newer engine on Advanced → Space FX to opt in. Existing mix, room size and motion controls are shared where applicable. Other detailed parameters keep separate settings. Switching circuits during playback can create a transient. The digital and nonlinear models use 2x processing and extreme settings can still alias.
 
 ## Verification
 
 Build against JUCE 8.0.6 using the instructions below. Compile the individual test programs with clang++ -O3 -std=c++17. SignalTest.cpp exercises 2,100 signal paths, high-pass rejection and all 32 effect programs. It writes a stereo 48 kHz float32 audition of the three new patches to stdout. Redirect this to a file. EnvelopeTest.cpp measures segment times and sustain. MidiTest.cpp checks the 28 performance routes. Verify.cpp tests editor bindings, FX recall and state migration.
 
-Open Voice → Performance → ADSR timing. New patches use Calibrated. Sessions saved before 1.6.1 load in Legacy so you can compare the original behavior or switch to Calibrated without changing the patch.
+Open Advanced → Voice details → Performance → ADSR timing. New patches use Calibrated. Sessions saved before 1.6.1 load in Legacy so you can compare the original behavior or switch to Calibrated without changing the patch.
 
 In Calibrated mode attack reaches peak, decay reaches the sustain level and release reaches zero at the indicated durations. Sustain is a linear envelope value. The preview shows the base curve with minimum widths for short stages and an illustrative hold. D RC Tail can override release. Select Free for independent timing. To isolate ADSR start with Init. Key tracking, tolerance, velocity, MIDI mappings, filter lag and effects can change what you hear.
 
@@ -76,7 +86,7 @@ An original 12-voice instrument for Apple Silicon, with a mono legato mode. The 
 
 Drag a knob or fader for a live value popup. It stays visible for about 0.65 seconds after release. Amp and filter ADSR readouts use one decimal place in milliseconds, seconds or percent. The engine retains full precision.
 
-Open MIDI to assign note velocity and key position independently to level, cutoff, resonance, drive, pulse width, pan and every stage of both envelopes. The upper half follows playing strength, centered on velocity 64. The lower half follows pitch, centered on MIDI note 60 and reaching full depth two octaves above or below. A clockwise setting increases the destination on harder or higher notes and reduces it on softer or lower notes. Positive time mappings lengthen that envelope stage. Double-click to clear one mapping.
+Open Advanced → MIDI maps to assign note velocity and key position independently to level, cutoff, resonance, drive, pulse width, pan and every stage of both envelopes. The upper half follows playing strength, centered on velocity 64. The lower half follows pitch, centered on MIDI note 60 and reaching full depth two octaves above or below. A clockwise setting increases the destination on harder or higher notes and reduces it on softer or lower notes. Positive time mappings lengthen that envelope stage. Double-click to clear one mapping.
 
 Try Copper Keys with velocity to cutoff at +25% and key position to amp release at −20%. Play gently, then firmly, then compare low and high notes. Existing velocity, tracking and matrix settings still apply. The 28 new depths start at zero in every factory patch and imported older sessions.
 
@@ -96,7 +106,7 @@ The three dropdowns across the top of Sound change the signal path. The two drop
 | Amp and filter envelopes | Choose each separately. D RC offers a free release, one linked to decay, or a short tail. J Digital uses faders and pitch-dependent rates. P Curve changes the response and adds velocity sensitivity. The preview sketches the base contour. |
 | LFO 1 and LFO 2 | Analog adds adjustable rate wander. Stepped quantizes the modulation level. Lag smooths transitions. Choose independent shapes, clocks, fades, reset behavior and start phase. The Global reset option uses the Voice setting. |
 
-Use **Voice** for pulse width, pitch range, sub and noise options, mixer balance, drift, tracking and poly or mono settings. A fixed tracking choice overrides the Key track dial. A muted source stays muted across changes. The J bank uses A for saw and B for pulse. B and C pitch routes only affect independent oscillators.
+Use **Advanced → Voice details** for pulse width, pitch range, sub and noise options, mixer balance, drift, tracking and poly or mono settings. A fixed tracking choice overrides the Key track dial. A muted source stays muted across changes. The J bank uses A for saw and B for pulse. B and C pitch routes only affect independent oscillators.
 
 On **Arp & LFO**, turn ARP on in the header and hold a chord. Host uses project tempo with internal fallback. The pattern starts with the first held note and does not chase transport position. Hold latches a chord until the next chord or Panic. The header FX switch bypasses the whole rack, preserving per-effect switches. Enabling an individual effect also wakes the rack.
 

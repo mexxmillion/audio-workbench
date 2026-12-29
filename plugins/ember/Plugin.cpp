@@ -32,7 +32,7 @@ static String formatted(int i, float v) {
         return String(v, 1) + "%";
     if (i == MoonDamp)
         return String(v, 0) + " Hz";
-    if (i >= TideFirst)
+    if (i >= TideFirst && i < PitchDepth)
         return String(v, std::abs(v) < 10 ? 2 : 1) + spaceUnits[i - TideFirst];
     if (i == HPEnv)
         return String(v, 2) + " oct";
@@ -83,7 +83,7 @@ static String formatted(int i, float v) {
         return String(v, 0) + " st";
     if (i == Fine)
         return String(v, 1) + " ct";
-    if (i == Env || i == PVel)
+    if (i == Env || i == PVel || i == PressureCut || i == WheelCut)
         return String(v, 2) + " oct";
     if (i == Comp)
         return String(v, 1) + " : 1";
@@ -97,7 +97,8 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= PitchDepth    ? 5
+        ParameterID id(idFor(i), i >= PressureCut   ? 6
+                                 : i >= PitchDepth  ? 5
                                  : i >= DigitalBank ? 4
                                  : i == EnvTiming   ? 3
                                  : i >= StackMode   ? 2
@@ -138,6 +139,7 @@ struct Instrument : AudioProcessor {
     State state{*this, nullptr, "Ember", layout()};
     Engine engine;
     MidiKeyboardState keys;
+    std::atomic<int> lastVelocity{0}, lastPressure{0}, lastWheel{0};
     std::atomic<float> *values[Count];
     std::atomic<int> patch{0};
     std::atomic<unsigned> generation{1};
@@ -191,6 +193,7 @@ struct Instrument : AudioProcessor {
         capture();
         engine.prepare(float(sr));
         keys.reset();
+        lastVelocity = lastPressure = lastWheel = 0;
     }
     void releaseResources() override {}
     void reset() override { resetNotes = true; }
@@ -223,6 +226,8 @@ struct Instrument : AudioProcessor {
             while (it != midi.end() && (*it).samplePosition <= j) {
                 auto m = (*it).getMessage();
                 ++it;
+                if (m.isNoteOn())
+                    lastVelocity = m.getVelocity();
                 if (m.isNoteOnOrOff())
                     engine.note(m.getNoteNumber(), m.getFloatVelocity() * (m.isNoteOn() ? 1 : 0));
                 else if (m.isAllNotesOff() || m.isAllSoundOff())
@@ -241,6 +246,8 @@ struct Instrument : AudioProcessor {
             l[j] = pair[0];
             r[j] = pair[1];
         }
+        lastPressure = roundToInt(engine.pressure * 127);
+        lastWheel = roundToInt(engine.wheel * 127);
         midi.clear();
     }
     void getStateInformation(MemoryBlock &b) override {
@@ -321,7 +328,7 @@ struct Instrument : AudioProcessor {
     bool hasEditor() const override { return true; }
     AudioProcessorEditor *createEditor() override;
 };
-static const Colour ink(0xff111112), panel(0xff262527), cream(0xfff4e6ce), copper(0xffffb455), sage(0xff85e0c3);
+static const Colour ink(0xff111112), panel(0xff262527), cream(0xffeeeae0), copper(0xffffb455), sage(0xffe1ab65);
 #include "Hardware.h"
 struct Skin : Hardware {
     Skin(int model = 0) : Hardware(model) {
@@ -338,12 +345,42 @@ struct Skin : Hardware {
         setColour(TextButton::buttonOnColourId, copper);
         setColour(TextButton::textColourOnId, ink);
         setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-        setColour(Slider::textBoxTextColourId, cream);
+        setColour(Slider::textBoxTextColourId, Colour(0xffc9c4ba));
     }
-    Font getComboBoxFont(ComboBox &) override { return Font(FontOptions(14.f, Font::bold)); }
+
     void drawButtonBackground(Graphics &g, Button &b, const Colour &, bool hover, bool down) override {
         auto r = b.getLocalBounds().toFloat().reduced(1);
+        if (b.getProperties().contains("route"))
+            return;
         bool on = b.getToggleState();
+        if (b.getProperties().contains("selector")) {
+            // Short-travel ivory function key in a recessed well. Its legend is printed on the chassis.
+            auto well = Rectangle<float>(6, 3, 38, 27);
+            g.setColour(Colour(0xff080809));
+            g.fillRoundedRectangle(well, 2);
+            auto key = well.reduced(2);
+            g.setColour(Colour(0xff746e62));
+            g.fillRoundedRectangle(key, 1.5f);
+            key.removeFromBottom(down ? 1 : 4);
+            if (down)
+                key.translate(0, 1);
+            g.setGradientFill(
+                ColourGradient(Colour(hover ? 0xfffffcf2 : 0xffe1dacc), 0, 5, Colour(0xffbdb6a9), 0, 23, false));
+            g.fillRoundedRectangle(key, 1);
+            g.setColour(Colour(0xfffcf8ec));
+            g.drawHorizontalLine(6, 9, 41);
+            g.setColour(Colour(0xff423f39));
+            g.fillRoundedRectangle(17, 11, 16, 5, 1);
+            g.setColour(on ? Colour(0xffff8a16) : Colour(0xff302621));
+            g.fillRect(18, 12, 14, 3);
+            if (on) {
+                g.setColour(Colour(0xffffe18c));
+                g.fillRect(19, 13, 12, 1);
+                g.setColour(Colour(0x45ff861e));
+                g.fillRoundedRectangle(15, 9, 20, 9, 3);
+            }
+            return;
+        }
         if (!b.getTitle().isEmpty() && b.getProperties().contains("rocker")) {
             g.setColour(Colour(0xff080809));
             g.fillRoundedRectangle(r, 3);
@@ -365,7 +402,6 @@ struct Skin : Hardware {
             g.fillEllipse(cx - 3.6f, cy - 3.6f, 7.2f, 7.2f);
             return;
         }
-        bool key = b.getProperties().contains("selector");
         g.setColour(Colour(0xff090909));
         g.fillRect(b.getLocalBounds());
         r = r.reduced(0, 1);
@@ -376,23 +412,27 @@ struct Skin : Hardware {
         g.fillRect(r);
         g.setColour(Colour(on || down ? 0xff101011 : 0xff686563));
         g.drawHorizontalLine(2, 1, r.getRight());
-        if (key) {
-            int x = b.getWidth() / 2;
-            g.setColour(Colour(0xff090909));
-            g.fillRect(x - 10, 5, 20, 4);
-            g.setColour(on ? copper : Colour(0xff41352c));
-            g.fillRect(x - 9, 6, 18, 2);
-        }
     }
     void drawButtonText(Graphics &g, TextButton &b, bool hover, bool down) override {
         bool key = b.getProperties().contains("selector"), rocker = b.getProperties().contains("rocker");
         auto area = b.getLocalBounds();
-        if (key)
-            area.removeFromTop(6);
+        if (b.getProperties().contains("route")) {
+            g.setFont(silk(12));
+            g.setColour(hover ? cream : copper);
+            g.drawFittedText(b.getButtonText() + "  ›", area, Justification::centredLeft, 1);
+            return;
+        }
+        if (key) {
+            area.removeFromLeft(52);
+            g.setColour(b.getToggleState() || hover ? copper : cream);
+            g.setFont(silk(13.1f, .06f));
+            g.drawFittedText(b.getButtonText(), area, Justification::centredLeft, 1);
+            return;
+        }
         if (rocker)
             area.removeFromLeft(15);
         g.setColour(b.getToggleState() || hover ? cream : Colour(0xffccc4b9));
-        g.setFont(Font(FontOptions(11.8f, Font::bold)));
+        g.setFont(silk(12.4f));
         auto str = b.getButtonText();
         if (str == "<" || str == ">") {
             float x = area.getCentreX(), y = area.getCentreY(), d = str == "<" ? -4 : 4;
@@ -455,7 +495,12 @@ struct Editor : AudioProcessorEditor, private Timer {
     }
     int spacePage = 0, shownHP = -1, fxChoice = -1;
     Image panel = ImageFileFormat::loadFrom(BinaryData::Panel_png, BinaryData::Panel_pngSize);
-    TextButton tabs[11], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
+    static constexpr int expressionPage = 11;
+    static constexpr int primary[] = {0, expressionPage, 7, 2, 5, 10};
+    ComboBox advanced;
+    int meters[3]{};
+    TextButton routes[4];
+    TextButton tabs[12], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
     struct Control {
         Label label;
         Slider knob;
@@ -481,7 +526,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             g.setFont(Font(FontOptions(14.f, Font::bold)));
             g.drawFittedText(name, 7, 5, getWidth() - 14, 19, Justification::centred, 1);
             g.setColour(copper);
-            g.setFont(Font(FontOptions(24.f, Font::bold)));
+            g.setFont(Font(FontOptions(21.f, Font::bold)));
             g.drawText(amount, 5, 23, getWidth() - 10, 31, Justification::centred);
         }
     } bubble;
@@ -602,6 +647,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             repaint();
         };
         fillMenu();
+        menu.getProperties().set("patch", true);
         menu.setColour(ComboBox::textColourId, copper);
         menu.setJustificationType(Justification::centred);
         menu.onChange = [this] {
@@ -610,12 +656,31 @@ struct Editor : AudioProcessorEditor, private Timer {
                 browser.loadEntry(i);
             menu.setSelectedId(browser.currentIndex() + 1, dontSendNotification);
         };
-        const char *titles[] = {"SOUND", "VOICE",  "ARP & LFO", "MODULATION", "MATRIX", "EFFECTS",
-                                "MIDI",  "ANALOG", "SIGNAL",    "SPACE",      "PRESETS"};
-        for (int j = 0; j < 11; j++) {
+        const char *titles[] = {"SOUND",        "Voice details", "ARP & LFO", "Modulation",
+                                "Matrix",       "EFFECTS",       "MIDI maps", "ANALOG",
+                                "Signal & HPF", "Space FX",      "PRESETS",   "EXPRESSION"};
+        for (int i = 0; i < 4; ++i) {
+            addChildComponent(routes[i]);
+            routes[i].getProperties().set("route", true);
+            routes[i].setMouseCursor(MouseCursor::PointingHandCursor);
+            routes[i].onClick = [this, i] { tabs[i == 3 ? 7 : 4].onClick(); };
+            routes[i].setBounds(36, 207 + 160 * std::min(i, 2) + (i == 3 ? 22 : 0), 160, 22);
+        }
+        routes[3].setButtonText("Analog  /  Add depth");
+        addAndMakeVisible(advanced);
+        advanced.setTextWhenNothingSelected("ADVANCED");
+        advanced.setJustificationType(Justification::centred);
+        for (int id : {1, 8, 3, 4, 6, 9})
+            advanced.addItem(String("ADV  /  ") + titles[id], id);
+        advanced.onChange = [this] {
+            int id = advanced.getSelectedId();
+            if (id > 0)
+                tabs[id].onClick();
+        };
+        for (int j = 0; j < 12; j++) {
             auto &t = tabs[j];
             t.getProperties().set("selector", true);
-            addAndMakeVisible(t);
+            addChildComponent(t);
             t.setButtonText(titles[j]);
             t.onClick = [this, j] {
                 page = j;
@@ -645,7 +710,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             addChildComponent(c.label);
             c.label.setJustificationType(Justification::centred);
             c.label.setColour(Label::textColourId, cream);
-            c.label.setFont(Font(FontOptions(12.5f, Font::bold)));
+            c.label.setFont(silk(12.9f, .04f));
             if ((i >= OnA && i <= OnMaster) || i == Bypass) {
                 addChildComponent(c.button);
                 c.button.onClick = [this, i] { flip(i); };
@@ -698,7 +763,9 @@ struct Editor : AudioProcessorEditor, private Timer {
                     c.knob.onDragStart = [this, i] {
                         moving = i;
                         readout(i);
-                        if (i == PitchDepth && !value(PitchSource) && !enabled(OnL1))
+                        if (((i == PitchDepth && !value(PitchSource)) || i == WheelVib || i == Touch ||
+                             i == Vib) &&
+                            !enabled(OnL1))
                             change(OnL1, 1);
                         if (i == DigMod && !enabled(OnL2))
                             change(OnL2, 1);
@@ -740,6 +807,33 @@ struct Editor : AudioProcessorEditor, private Timer {
         setLookAndFeel(nullptr);
     }
     void timerCallback() override {
+        if (page == expressionPage) {
+            // Existing matrix assignments add to the dedicated performance depths.
+            constexpr int sourceIds[] = {5, 7, 6};
+            for (int k = 0; k < 3; ++k) {
+                int count = 0, target = 0;
+                if (enabled(OnMatrix))
+                    for (int i = Matrix; i < Fx; i += 3)
+                        if (value(i) == sourceIds[k] && value(i + 2) != 0) {
+                            ++count;
+                            target = int(value(i + 1));
+                        }
+                routes[k].setVisible(count > 0);
+                if (count)
+                    routes[k].setButtonText("Matrix  /  " + (count == 1
+                                                                 ? controls[Matrix + 1].choice.getItemText(target)
+                                                                 : String(count) + " routes"));
+            }
+            routes[3].setVisible(value(AddDepth) != 0);
+        }
+        if (page == expressionPage) {
+            int input[] = {synth.lastVelocity.load(), synth.lastPressure.load(), synth.lastWheel.load()};
+            for (int k = 0; k < 3; k++)
+                if (meters[k] != input[k]) {
+                    meters[k] = input[k];
+                    repaint(30, 158 + 160 * k, 167, 75);
+                }
+        }
         if (moving < 0 && bubble.isVisible() && juce::Time::getMillisecondCounterHiRes() >= hideAt)
             bubble.setVisible(false);
         if (fxChoice != value(EchoEngine) + 2 * value(VerbEngine) || circuit != value(Cascade) ||
@@ -762,7 +856,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             if (!c.knob.isVisible() && !c.choice.isVisible())
                 continue;
             bool active = c.gate < 0 || enabled(c.gate);
-            if (i == PitchDepth && !value(PitchSource) && !enabled(OnL1))
+            if (((i == PitchDepth && !value(PitchSource)) || i == WheelVib || i == Touch || i == Vib) &&
+                !enabled(OnL1))
                 active = false;
             if (i == DigMod && !enabled(OnL2))
                 active = false;
@@ -796,7 +891,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 auto boxStyle = link ? Slider::NoTextBox : Slider::TextBoxBelow;
                 if (c.knob.getTextBoxPosition() != boxStyle)
                     c.knob.setTextBoxStyle(boxStyle, true, 80, 17);
-                auto label = link ? formatted(i, link == 1 ? value(D + 4 * j) : .012f) : String("Release");
+                auto label = link ? formatted(i, link == 1 ? value(D + 4 * j) : .012f) : String("RELEASE");
                 if (c.label.getText() != label)
                     c.label.setText(label, dontSendNotification);
                 if (link)
@@ -867,7 +962,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         int title = name == "-" ? 0 : 19;
         if (title) {
-            c.label.setText(name.isEmpty() ? specs[i].name : name, dontSendNotification);
+            c.label.setText((name.isEmpty() ? specs[i].name : name).toUpperCase(), dontSendNotification);
             c.label.setBounds(x, y, w, title);
             c.label.setVisible(true);
         }
@@ -890,6 +985,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         moving = -1;
         bubble.setVisible(false);
         plates.clear();
+        for (auto &link : routes)
+            link.setVisible(false);
         for (auto &c : controls) {
             c.knob.setVisible(false);
             c.choice.setVisible(false);
@@ -905,10 +1002,16 @@ struct Editor : AudioProcessorEditor, private Timer {
         power(Bypass, 754, 18, 84, 29);
         stop.setBounds(850, 18, 62, 29);
         put(Gain, 998, 1, 76, 64, "-");
-        for (int j = 0; j < 11; j++) {
-            tabs[j].setBounds(22 + j * 96, 69, 96, 33);
-            tabs[j].setToggleState(page == j, dontSendNotification);
+        int xKey = 22;
+        for (int id : primary) {
+            tabs[id].setVisible(true);
+            tabs[id].setBounds(xKey, 69, 142, 33);
+            tabs[id].setToggleState(page == id, dontSendNotification);
+            xKey += 142;
         }
+        advanced.setBounds(884, 69, 194, 33);
+        advanced.setSelectedId(advanced.indexOfItemId(page) >= 0 ? page : 0, dontSendNotification);
+        advanced.setColour(ComboBox::textColourId, advanced.getSelectedId() ? copper : cream);
         browser.setBounds(21, 113, 1058, 480);
         browser.setVisible(page == 10);
         keyboard.setBounds(21, 627, 1058, 76);
@@ -1133,6 +1236,31 @@ struct Editor : AudioProcessorEditor, private Timer {
             put(CrossE, 350, 500, 140, 88);
             put(CrossL, 585, 500, 140, 88);
         }
+        if (page == expressionPage) {
+            box(21, 113, 1058, 153, "VELOCITY");
+            put(Vel, 201, 137, 144, 112, "Amp level");
+            put(VelocityMap + 1, 345, 137, 144, 112, "Cutoff");
+            put(FilterVel, 489, 137, 144, 112, "Filter env");
+            put(VelocityMap + 2, 633, 137, 144, 112, "Resonance");
+            put(VelocityMap + 3, 777, 137, 144, 112, "Drive");
+            put(VelocityMap + 6, 921, 137, 144, 112, "Amp attack");
+            box(21, 273, 612, 153, "AFTERTOUCH");
+            put(Touch, 201, 297, 144, 112, "Vibrato");
+            put(PressureCut, 345, 297, 144, 112, "Cutoff");
+            put(PressureLevel, 489, 297, 144, 112, "Amp level");
+            box(21, 433, 612, 160, "MOD WHEEL  /  BEND");
+            put(WheelVib, 201, 457, 144, 112, "Vibrato");
+            put(WheelCut, 345, 457, 144, 112, "Cutoff");
+            put(Bend, 489, 457, 144, 112, "Bend range");
+            box(640, 273, 439, 153, "VIBRATO  /  LFO 1");
+            power(OnL1, 1006, 279, 58, 26);
+            put(Vib, 647, 309, 104, 109, "Base depth");
+            put(L1, 751, 309, 104, 109, "Rate", OnL1);
+            put(Clock1, 855, 309, 104, 109, "Clock", OnL1);
+            put(Shape1, 959, 309, 109, 109, "Shape", OnL1);
+            box(640, 433, 439, 160, "KEYBOARD");
+            row(648, 469, 416, 109, {Mode, Glide, FilterKey, Spread});
+        }
         if (page == 6) {
             for (int j = 0; j < 2; j++) {
                 int first = j ? KeyMap : VelocityMap;
@@ -1152,10 +1280,12 @@ struct Editor : AudioProcessorEditor, private Timer {
             box(21, 113, 1058, 149, "VOICE CARDS");
             row(34, 151, 1032, 101, {StackMode, PairTune, PairPan, Scatter, Wander, PhaseLock});
             box(21, 270, 525, 156, "D FILTER", sage);
-            row(32, 310, 504, 105, {Cascade, DSlope, Grit, Variation});
-            box(554, 270, 525, 156, "EXPRESSION", sage);
-            row(565, 310, 504, 105, {FilterVel, FilterKey, Touch});
-            box(21, 434, 525, 159, "FILTER ENV   x   FILTER ENV    /    CUTOFF");
+            put(Cascade, 32, 310, 168, 105, "Circuit");
+            put(DSlope, 200, 310, 168, 105, "Slope");
+            put(Grit, 368, 310, 168, 105, "Roughness");
+            box(554, 270, 525, 156, "ANALOG CHARACTER", sage);
+            row(565, 310, 504, 105, {Drift, Variation, Spread, Pan});
+            box(21, 434, 525, 159, "FILTER ENV SQUARED   /   CUTOFF");
             row(35, 475, 496, 106, {SquareDepth, LagTime});
             box(554, 434, 258, 159, "AMP ENV + WHEEL / CUT");
             box(820, 434, 259, 159, "VCA");
@@ -1255,9 +1385,30 @@ struct Editor : AudioProcessorEditor, private Timer {
     void paint(Graphics &g) override {
         g.fillAll(Colour(0xff101011));
         g.drawImage(panel, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
+        g.setColour(Colour(0x56121110));
+        g.fillRect(20, 0, 1060, 714);
+        g.setColour(Colour(0x53100e0d));
+        g.fillRect(20, 62, 1060, 46);
+        for (int y : {62, 107}) {
+            g.setColour(Colour(0xff070707));
+            g.drawHorizontalLine(y, 20, 1080);
+            g.setColour(Colour(0x42ffffff));
+            g.drawHorizontalLine(y + 1, 20, 1080);
+        }
+        // Inset program display surround and bank separators.
+        g.setColour(Colour(0xff635f58));
+        g.fillRoundedRectangle(201, 15, 267, 36, 3);
+        g.setColour(Colour(0xff0c0c0c));
+        g.fillRoundedRectangle(201, 14, 267, 36, 3);
+        for (int x : {155, 297, 439, 581, 723, 865}) {
+            g.setColour(Colour(0x99090909));
+            g.drawVerticalLine(x, 74, 97);
+            g.setColour(Colour(0x2affffff));
+            g.drawVerticalLine(x + 1, 74, 97);
+        }
         auto text = [&](String str, int x, int y, int w, int h, float size, Colour color, bool center = true) {
             g.setColour(color);
-            g.setFont(Font(FontOptions(size, Font::bold)));
+            g.setFont(silk(size, size > 13 ? .01f : .045f));
             g.drawText(str, x, y, w, h, center ? Justification::centred : Justification::centredLeft);
         };
         g.setColour(copper);
@@ -1271,19 +1422,31 @@ struct Editor : AudioProcessorEditor, private Timer {
             p.closeSubPath();
             g.fillPath(p);
         }
-        text("EMBER", 91, 11, 107, 42, 30, cream);
+        g.setFont(Font(FontOptions("Avenir Next", "Heavy Italic", 27.f)).withExtraKerningFactor(.055f));
+        g.setColour(cream);
+        g.drawFittedText("EMBER", 88, 9, 106, 30, Justification::centred, 1);
+        g.setFont(silk(9.8f, .23f));
+        g.drawFittedText("COPPER SOUND", 88, 37, 106, 14, Justification::centred, 1);
         text("OUTPUT", 920, 14, 75, 35, 12, cream);
         for (auto &card : plates) {
-            Rectangle<float> r(card.x, card.y, card.w, card.h);
-            g.setGradientFill(
-                ColourGradient(Colour(0x313b3835), 0, r.getY(), Colour(0x55060507), 0, r.getBottom(), false));
-            g.fillRect(r);
-            g.setColour(Colour(0xff0d0c0b));
-            g.drawRect(r, 1);
-            g.setColour(Colour(0x42ffffff));
-            g.drawHorizontalLine(card.y + 1, r.getX() + 1, r.getRight() - 1);
-            Colour c = card.color;
-            text(card.text, card.x + 15, card.y + 7, card.w - 30, 26, 13, c, false);
+            // Printed section rules on a continuous faceplate.
+            int x = card.x + 12, y = card.y + 20;
+            if (card.x > 21) {
+                g.setColour(Colour(0x77918b80));
+                g.drawVerticalLine(card.x - 4, card.y + 6, card.y + card.h - 5);
+            }
+            if (card.y > 113) {
+                g.setColour(Colour(0x89918b80));
+                g.drawHorizontalLine(card.y - 4, card.x + 7, card.x + card.w - 7);
+            }
+            if (card.text.isNotEmpty()) {
+                g.setFont(silk(14.2f, .08f));
+                g.setColour(cream);
+                g.drawFittedText(card.text, x, y - 12, card.w - 18, 24, Justification::centredLeft, 1);
+                int end = x + roundToInt(GlyphArrangement::getStringWidth(g.getCurrentFont(), card.text));
+                g.setColour(copper);
+                g.fillRect(x, y + 10, std::min(card.w - 24, end - x), 2);
+            }
             if (!page && card.y == 113) {
                 float x = card.x + card.w - 11, y = card.y + card.h - 11;
                 g.setColour(Colours::black);
@@ -1314,12 +1477,6 @@ struct Editor : AudioProcessorEditor, private Timer {
                 g.fillRect(x, y, w, h);
             };
 
-            for (int n = 0; n < 3; n++) {
-                int x = n == 0 ? 32 : n == 1 ? 525 : 764;
-                int len = n == 0 ? 464 : n == 1 ? 210 : 304;
-                g.setColour(copper);
-                g.fillRect(x, 151, len, 2);
-            }
             if (b != 2) {
                 for (int j = 0; j < (b >= 3 ? 2 : 3); ++j) {
                     int y = 155 + 84 * j;
@@ -1368,7 +1525,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 }
             }
             if (!shownFilter && circuit)
-                text("Drive", 760, 356, 39, 22, 12, cream);
+                text("DRIVE", 760, 356, 39, 22, 12, cream);
             for (int j = 0; j < 2; j++) {
                 int x = 35 + 533 * j;
                 auto norm = [&](int k) { return synth.state.getParameter(idFor(A + 4 * j + k))->getValue(); };
@@ -1400,6 +1557,22 @@ struct Editor : AudioProcessorEditor, private Timer {
                 env.lineTo(rest, 521 - 54 * sustain);
                 drawStage(0, rest, x + 171, 0, sustain);
                 display(env, x, 459, 177, 70, copper);
+            }
+        }
+        if (page == expressionPage) {
+            for (int k = 0; k < 3; ++k) {
+                int y = 158 + 160 * k;
+                text(k == 0   ? "Last note"
+                     : k == 1 ? "Channel pressure"
+                              : "CC 1",
+                     37, y, 118, 24, 12, cream, false);
+                g.setColour(copper);
+                g.setFont(digits(14));
+                g.drawText(String(meters[k]), 148, y, 38, 24, Justification::centredRight);
+                for (int n = 0; n < 24; ++n) {
+                    g.setColour(meters[k] * 24 > 127 * n ? copper : Colour(0xff101011));
+                    g.fillRect(38 + n * 6, y + 31, 4, 12);
+                }
             }
         }
         if (page == 6) {
@@ -1444,14 +1617,16 @@ struct Editor : AudioProcessorEditor, private Timer {
             "FX at the top bypasses the whole rack. Choose Seconds in Delay Sync to set time manually.",
             "Turn right for more on harder or higher notes. Turn left to reverse. Double-click to clear a "
             "mapping.",
-            "Pair uses two of 12 voices per key. Select a D filter on Sound to use the Cascade circuit. Pressure "
-            "adds LFO 1 vibrato.",
+            "Pair uses two of 12 voices per key. Select a D filter on Sound to use the Cascade circuit. Adjust "
+            "velocity and aftertouch on Expression.",
             "Pre and Bite feed the main filter. Post follows it. Feedback works with every mixer. Start with a "
             "low return.",
             "Loading an FX preset activates its engine and the FX rack. Free sync uses the time dial. Echo feeds "
             "reverb.",
             "Double-click a sound to load it. Save creates a user copy. Open file loads a portable .ember "
-            "preset."};
+            "preset.",
+            "Meters show MIDI input. Links show additional routes. For more destinations use Advanced "
+            "> Matrix."};
         if (page)
             text(
                 page == 5 && !enabled(Bypass)
@@ -1459,7 +1634,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 : page == 9 && !value(EchoEngine + spacePage)
                     ? "Classic is selected. Use Effects for Classic controls or select a Soundings II engine here."
                     : String(hints[page]),
-                22, 596, 1056, 27, 14, cream);
+                22, 596, 1056, 27, 13, Colour(0xffbab6ad));
     }
 };
 AudioProcessorEditor *Instrument::createEditor() {

@@ -214,6 +214,7 @@ enum Param {
     MoonDamp,
     PitchDepth,
     PitchSource,
+    PressureCut, PressureLevel, WheelCut, WheelVib,
     Count
 };
 struct Spec {
@@ -526,7 +527,11 @@ inline constexpr Spec specs[] = {
     {"Pre-delay", 0, 250, 28},
     {"Damp freq", 500, 18000, 5500, nullptr, true},
     {"Pitch mod", -12, 12, 0},
-    {"Pitch source", 0, 1, 0, "LFO 1|ENV 2"}};
+    {"Pitch source", 0, 1, 0, "LFO 1|ENV 2"},
+    {"Aftertouch cutoff", -4,4,0},
+    {"Aftertouch level", -1,1,0},
+    {"Wheel cutoff", -4,4,0},
+    {"Wheel vibrato", 0,1,0}};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1822,7 +1827,7 @@ struct Engine {
                 }
                 cv *= p[OnL1 + j] * std::min(1.f, v.ms / (.000001f + p[Delay1 + j]));
             }
-            mod[7] = mapped(0);
+            mod[7] = mapped(0) + pressure*p[PressureLevel];
             mod[0] = mapped(1) * .8f;
             mod[5] = mapped(2);
             mod[6] = mapped(3);
@@ -1874,7 +1879,7 @@ struct Engine {
             bool dual = bank == 3 || bank == 0;
             // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
-                          src[1] * (p[Vib] * .65f + pressure * p[Touch]) + mod[1] * 12;
+                          src[1] * (p[Vib] * .65f + pressure * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
             pitch += p[PitchDepth] * (p[PitchSource] ? env : src[1]);
             float base = 220 / sr * std::exp2((pitch - 69) / 12);
             // Fixed card calibration plus independent, slowly moving VCO offsets.
@@ -1916,6 +1921,7 @@ struct Engine {
                         (model == 2 ? p[PVel] * (v.velocity - .5f) : 0) + tracking * key + 5 * mod[0] + direct[4] +
                         tol * (.115f + .018f * key) + p[Drift] * .044f * drift;
             oct += p[SquareDepth] * v.lagEnv + p[AddDepth] * (amp + wheel);
+            oct += pressure*p[PressureCut]+wheel*p[WheelCut];
             float fc = p[Cut] * std::exp2(clamp(oct, -14.f, 14.f));
             float q = clamp(p[Res] + mod[5] + direct[5] + .014f * tol, 0.f, 1.f),
                   drive = std::exp2(3.3f * clamp(p[Drive] + mod[6], 0.f, 1.f) - .75f);

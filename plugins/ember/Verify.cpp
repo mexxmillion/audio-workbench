@@ -66,14 +66,39 @@ int main() {
         output.truncate();
         PNGImageFormat().writeImageToStream(image, output);
     };
-    for (int j = 0; j < 8; j++) {
-        ed.tabs[j].onClick();
+    for (int j : {0, 1, 2, 3, 4, 5, 6, 7, 11}) {
+        if (ed.tabs[j].isVisible())
+            ed.tabs[j].onClick();
+        else
+            ed.advanced.setSelectedId(j, sendNotificationSync);
+        CHECK(ed.page == j);
+        if (j == 11) {
+            CHECK(ed.controls[Vel].knob.isVisible() && ed.controls[Touch].knob.isVisible());
+            CHECK(ed.controls[PressureCut].knob.isVisible() && ed.controls[WheelVib].knob.isVisible());
+            MidiBuffer events;
+            events.addEvent(MidiMessage::noteOn(1, 60, (uint8)103), 0);
+            events.addEvent(MidiMessage::channelPressureChange(1, 72), 2);
+            events.addEvent(MidiMessage::controllerEvent(1, 1, 38), 3);
+            AudioBuffer<float> block(2, 128);
+            synth.processBlock(block, events);
+            ed.timerCallback();
+            CHECK(ed.meters[0] == 103 && ed.meters[1] == 72 && ed.meters[2] == 38);
+            synth.reset();
+        }
         snap("Panel" + String(j) + ".png");
+        if (j == 11)
+            synth.prepareToPlay(48000, 512);
         for (int i = 0; i < Count; i++) {
             auto &c = ed.controls[i];
             seen[i] |= c.button.isVisible() || c.knob.isVisible() || c.choice.isVisible();
         }
     }
+    ed.use(0);
+    ed.tabs[11].onClick();
+    CHECK(ed.routes[2].isVisible() && ed.routes[2].getButtonText().contains("Cutoff"));
+    ed.routes[2].onClick();
+    CHECK(ed.page == 4 && !ed.routes[2].isVisible());
+    ed.use(12);
     ed.tabs[0].onClick();
     auto travel = [&](int id) {
         auto &s = ed.controls[id].knob;
@@ -218,6 +243,8 @@ int main() {
     bank.tag.setSelectedId(2, dontSendNotification);
     ed.change(PitchSource, 1);
     ed.change(PitchDepth, -3.75f);
+    ed.change(PressureCut, 2.f);
+    ed.change(WheelVib, .5f);
     auto saved = bank.snapshot();
     bank.save.onClick();
     ed.timerCallback();
@@ -226,7 +253,14 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 2);
+    CHECK(int(doc["version"]) == 3);
+    doc.getDynamicObject()->setProperty("version", 2);
+    for (int i = PressureCut; i < Count; ++i)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto v2 = folder.getChildFile("v2.json");
+    CHECK(v2.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry legacy2;
+    CHECK(bank.read(v2, legacy2) && legacy2.data[PressureCut] == 0 && legacy2.data[PitchSource] == 1);
     doc.getDynamicObject()->setProperty("version", 1);
     for (int i = PitchDepth; i < Count; i++)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));
@@ -243,6 +277,7 @@ int main() {
     bank.loadFile(file);
     CHECK(synth.identity().first == "Warm Test");
     CHECK(std::abs(ed.value(PitchDepth) + 3.75f) < .001f && ed.value(PitchSource) == 1);
+    CHECK(ed.value(PressureCut) == 2 && ed.value(WheelVib) == .5f);
     ed.change(Cut, 1337);
     bank.save.onClick();
     CHECK(bank.confirm == file);
