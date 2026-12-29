@@ -1432,16 +1432,8 @@ struct Editor : AudioProcessorEditor, private Timer {
             }
             for (int j = 0; j < 2; j++) {
                 int x = 21 + j * 533;
-                box(x, 417, 525, 204, j ? "F ENV" : "AMP", copper);
-                put(StyleA + j, x + 67, 422, 125, 31, "-");
-                if (!j) {
-                    put(PitchDepth, x + 10, 530, 84, 71, "Pitch mod");
-                    put(PitchSource, x + 94, 533, 98, 60, "Source");
-                } else {
-                    put(PitchEnv, x + 7, 532, 67, 84, "Pitch env");
-                    put(PitchDecay, x + 74, 532, 61, 84, "Decay");
-                    put(PitchCurve, x + 135, 532, 60, 84, "Curve");
-                }
+                box(x, 417, 525, 204, j ? "ENV 2 / FILTER" : "ENV 1 / AMP", copper);
+                put(StyleA + j, x + 106, 422, 86, 31, "-");
                 bool sliders = styles[j] == 1;
                 for (int k = 0; k < 4; k++)
                     put(A + j * 4 + k, x + 196 + (styles[j] ? 80 : 61) * k, sliders ? 424 : 458,
@@ -1479,7 +1471,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             row(28, 385, 1042, 79, {StyleA, StyleF, Follow, Drift, Variation, Spread, Pan});
             box(21, 476, 412, 117, "VOICE & TIMING");
             row(27, 506, 400, 81, {Retrig, EnvTiming, PairTune, PairPan});
-            box(441, 476, 380, 117, "PITCH ENVELOPE");
+            box(441, 476, 380, 117, "ENV 3 / PITCH");
             put(PitchEnv, 448, 505, 92, 83, "Amount");
             put(PitchAttack, 540, 505, 92, 83, "Attack");
             put(PitchDecay, 632, 505, 92, 83, "Decay");
@@ -1528,7 +1520,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             put(CrossE, 472, 500, 156, 88);
         }
         maps.setVisible(page == 0);
-        maps.setBounds(33, 601, 178, 21);
+        maps.setBounds(565, 576, 178, 36);
         scoop.setVisible(page == 1);
         scoop.setBounds(707, 480, 103, 24);
         lfoLink.setVisible(page == expressionPage);
@@ -1937,20 +1929,21 @@ struct Editor : AudioProcessorEditor, private Timer {
                 float scale = 108.f / (attack + decay + release);
                 float peak = x + 16 + attack * scale, knee = peak + 10 + decay * scale, rest = knee + 27;
                 Path env;
-                env.startNewSubPath(x + 6, 521);
+                constexpr float baseline = 560, height = 92;
+                env.startNewSubPath(x + 6, baseline);
                 auto drawStage = [&](int stage, float from, float to, float low, float high) {
                     for (int n = 1; n <= 48; n++) {
                         float t = n / 48.f, k = Envelope::curve(stage, style, t);
                         if (!calibrated && stage != 1)
                             k = std::exp(-(stage == 2 ? 3.f : 6.f) * t);
-                        env.lineTo(from + t * (to - from), 521 - 54 * (low + (high - low) * k));
+                        env.lineTo(from + t * (to - from), baseline - height * (low + (high - low) * k));
                     }
                 };
                 drawStage(1, x + 6, peak, 0, 1);
                 drawStage(2, peak, knee, sustain, 1);
-                env.lineTo(rest, 521 - 54 * sustain);
+                env.lineTo(rest, baseline - height * sustain);
                 drawStage(0, rest, x + 171, 0, sustain);
-                display(env, x, 459, 177, 70, phosphor);
+                display(env, x, 459, 177, 110, phosphor);
             }
         }
         if (page == expressionPage) {
@@ -2007,8 +2000,8 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (page == 2)
             text(enabled(OnArp) ? "ARP ON" : "Use ARP above to start", 196, 121, 220, 23, 14, cream, false);
         const char *hints[] = {
-            "Pitch mod uses LFO 1 or the filter envelope. Drag the J noise fader for fine level control.",
-            "Scoop starts two semitones low and reaches the key in 100 ms. Pitch Mod adds separately. Set Amount "
+            "Pitch Mod uses LFO 1, ENV 2 or ENV 3. Edit ENV 3 on Voice. Drag the J noise fader for fine level control.",
+            "ENV 3 drives pitch directly. Scoop rises two semitones in 100 ms. Pitch Mod adds separately. Set Amount "
             "to zero to clear the scoop.",
             "Set rate and mix below. Turn Pitch, Cutoff, Amp, Width or Pan to hear the LFOs. Choose Hz for free "
             "rate.",

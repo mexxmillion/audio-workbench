@@ -43,7 +43,7 @@ int main() {
         for (int i = 0; i < 5200; ++i)
             e.render(out);
         e.note(64, 1);
-        assert(e.voices[0].pitchContour.tick(e.p, e.sr) == 7 * retrigger);
+        assert(e.voices[0].pitchContour.tick(e.p, e.sr) == retrigger);
     }
     for (int curve : {-1, 0, 1}) {
         Patch p = preset(9);
@@ -53,7 +53,7 @@ int main() {
         PitchContour env;
         env.trigger();
         for (int n = 0; n <= 5280; ++n) {
-            float val = env.tick(p, 48000);
+            float val = p[PitchEnv] * env.tick(p, 48000);
             if (n == 0 || n == 5280)
                 assert(val == 0);
             if (n == 480)

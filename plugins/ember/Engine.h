@@ -532,7 +532,7 @@ inline constexpr Spec specs[] = {
     {"Pre-delay", 0, 250, 28},
     {"Damp freq", 500, 18000, 5500, nullptr, true},
     {"Pitch mod", -12, 12, 0},
-    {"Pitch source", 0, 1, 0, "LFO 1|ENV 2"},
+    {"Pitch source", 0, 2, 0, "LFO 1|ENV 2|ENV 3"},
     {"Aftertouch cutoff", -4,4,0},
     {"Aftertouch level", -1,1,0},
     {"Wheel cutoff", -4,4,0},
@@ -549,11 +549,11 @@ inline constexpr Spec specs[] = {
     {"Mono envelopes", 0, 1, 0, "Legato|Retrigger"},
     {"Glide mode", 0, 1, 0, "Always|Overlap"},
     {"Mono priority",0,2,0,"Last|Low|High"},
-    {"Pitch source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
-    {"Cutoff source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
-    {"Level source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
-    {"Width source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
-    {"Pan source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
+    {"Pitch source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
+    {"Cutoff source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
+    {"Level source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
+    {"Width source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
+    {"Pan source mix",0,5,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3"},
     {"Distortion mode",0,7,0,"Classic|Soft Clip|Hard Clip|Saturate|Tube|Fuzz|Bit Crush|Fold"},
     {"Distortion low cut",0,900,0},
     {"Distortion bias",-1,1,0},
@@ -1360,7 +1360,7 @@ struct HighPassStage {
         return bite ? sat(high + (bite == 1 ? .16f : -.22f) * v) : high;
     }
 };
-// Bipolar one-shot in semitones. Only note triggers restart it, including
+// Normalized one-shot shared by independently scaled destinations. Only note triggers restart it, including
 // mono Retrigger but excluding overlapping notes in Legato mode.
 struct PitchContour {
     double phase = 0;
@@ -1371,7 +1371,7 @@ struct PitchContour {
     }
     float tick(const Patch &p, float sr) {
         if (attacking && p[PitchAttack] > 0) {
-            float result = float(phase) * p[PitchEnv];
+            float result = float(phase);
             phase += 1000.0 / (sr * double(p[PitchAttack]));
             if (phase >= 1.0 - 1.e-10) {
                 phase = 0;
@@ -1390,7 +1390,7 @@ struct PitchContour {
         // Positive curvature settles early, negative curvature settles late.
         float remaining = 1 - t;
         float shaped = p[PitchCurve] >= 0 ? remaining * remaining * remaining : 1 - t * t * t;
-        return p[PitchEnv] * (remaining + std::abs(p[PitchCurve]) * (shaped - remaining));
+        return remaining + std::abs(p[PitchCurve]) * (shaped - remaining);
     }
 };
 struct Voice {
@@ -1773,7 +1773,9 @@ struct Engine {
             mod[8] = mapped(5);
             src[10] = src[1] + p[CrossL] * (src[2] - src[1]);
             // Solo a single enabled oscillator at full depth. Preserve existing matrix blend behavior.
-            const float sources[] = {!p[OnL2] ? src[1] : !p[OnL1] ? src[2] : src[10],src[1],src[2],amp,env};
+            const float env3 = v.pitchContour.tick(p, sr);
+            const float sources[] = {!p[OnL2] ? src[1] : !p[OnL1] ? src[2] : src[10],
+                                     src[1], src[2], amp, env, env3};
             auto route=[&](int amount){
                 return sources[int(p[PitchRoute+amount-MixPitch])] * p[amount];
             };
@@ -1826,10 +1828,10 @@ struct Engine {
             // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
                           src[1] * (p[Vib] * .65f + pressure * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
-            pitch += v.pitchContour.tick(p, sr);
+            pitch += p[PitchEnv] * env3;
             pitch += route(MixPitch);
             pitch += velocity * p[VelocityPitch] + position * p[KeyPitch] + controllerPitch;
-            pitch += p[PitchDepth] * (p[PitchSource] ? env : src[1]);
+            pitch += p[PitchDepth] * (p[PitchSource] == 2 ? env3 : p[PitchSource] ? env : src[1]);
             float base = 220 / sr * std::exp2((pitch - 69) / 12);
             // Fixed card calibration plus independent, slowly moving VCO offsets.
             if (p[Wander] && --v.countdown <= 0) {

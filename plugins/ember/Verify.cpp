@@ -26,7 +26,7 @@ int main() {
         CHECK(std::abs(param->convertFrom0to1(param->getValueForText(str)) - v) < .0001f);
     }
     for (int b = 0; b < 5; b++)
-        for (int src = 0; src < 2; src++)
+        for (int src = 0; src < 3; src++)
             for (int depth : {-12, 0, 12}) {
                 Engine e;
                 e.target = preset(9);
@@ -35,6 +35,12 @@ int main() {
                 e.target[FA] = .001f;
                 e.target[FS] = 1;
                 e.target[PitchSource] = src;
+                if (src == 2) {
+                    e.target[PitchDecay] = 5000;
+                    e.target[PitchCurve] = -1;
+                    e.target[FS] = 0;
+                    e.target[FA] = 1;
+                }
                 e.target[PitchDepth] = depth;
                 e.target[OnL1] = 1;
                 e.target[Shape1] = 3;
@@ -143,32 +149,33 @@ int main() {
         e.note(72, 0);
         CHECK(v.note == 60);
     }
-    for (int dest = MixPitch; dest <= MixPan; ++dest) {
-        Engine dry, wet;
-        auto p = preset(9);
-        p[OnL1] = 1;
-        p[WaveA] = 1;
-        p[OnFilter] = 1;
-        p[Cut] = 800;
-        p[Delay1] = 0;
-        p[Shape1] = 3;
-        p[PitchRoute + dest - MixPitch] = 1;
-        dry.target = p;
-        p[dest] = .6f;
-        wet.target = p;
-        dry.prepare(48000);
-        wet.prepare(48000);
-        dry.note(60, 1);
-        wet.note(60, 1);
-        double delta = 0;
-        for (int k = 0; k < 5000; ++k) {
-            float d[2], w[2];
-            dry.render(d);
-            wet.render(w);
-            delta += std::abs(d[0] - w[0]) + std::abs(d[1] - w[1]);
+    for (int route : {1, 5})
+        for (int dest = MixPitch; dest <= MixPan; ++dest) {
+            Engine dry, wet;
+            auto p = preset(9);
+            p[OnL1] = 1;
+            p[WaveA] = 1;
+            p[OnFilter] = 1;
+            p[Cut] = 800;
+            p[Delay1] = 0;
+            p[Shape1] = 3;
+            p[PitchRoute + dest - MixPitch] = route;
+            dry.target = p;
+            p[dest] = .6f;
+            wet.target = p;
+            dry.prepare(48000);
+            wet.prepare(48000);
+            dry.note(60, 1);
+            wet.note(60, 1);
+            double delta = 0;
+            for (int k = 0; k < 5000; ++k) {
+                float d[2], w[2];
+                dry.render(d);
+                wet.render(w);
+                delta += std::abs(d[0] - w[0]) + std::abs(d[1] - w[1]);
+            }
+            CHECK(std::isfinite(delta) && delta > .01);
         }
-        CHECK(std::isfinite(delta) && delta > .01);
-    }
     for (auto &tab : ed.tabs) {
         CHECK(tab.isVisible() && tab.getRight() <= ed.getWidth());
     }
@@ -201,6 +208,13 @@ int main() {
         ed.scoop.onClick();
         ed.timerCallback();
         snap("PitchVoice.png");
+        for (int id : {PitchSource, PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute}) {
+            auto &choice = ed.controls[id].choice;
+            CHECK(choice.getItemText(choice.getNumItems() - 1).equalsIgnoreCase("Env 3"));
+            choice.setSelectedId(choice.getNumItems(), sendNotificationSync);
+            CHECK(ed.value(id) == (id == PitchSource ? 2 : 5));
+            ed.change(id, 0);
+        }
         ed.tabs[0].onClick();
         snap("PitchSound.png");
         ed.change(PitchEnv, 0);
@@ -444,13 +458,19 @@ int main() {
     ed.change(MonoTrigger, 1);
     ed.tabs[1].onClick();
     CHECK(ed.scoop.isVisible());
+    for (int id : {PitchEnv, PitchAttack, PitchDecay, PitchCurve})
+        CHECK(ed.controls[id].knob.isVisible());
     auto oldDecay = ed.value(FD);
     ed.scoop.onClick();
     CHECK(std::abs(ed.value(PitchEnv) + 2) < .001 && std::abs(ed.value(PitchDecay) - 100) < .01);
     CHECK(ed.value(FD) == oldDecay && ed.value(PitchDepth) == -3.75f);
 
     ed.tabs[0].onClick();
-    CHECK(!ed.scoop.isVisible() && ed.controls[PitchEnv].knob.isVisible());
+    CHECK(!ed.scoop.isVisible());
+    CHECK(!ed.controls[PitchDepth].knob.isVisible() && !ed.controls[PitchSource].choice.isVisible());
+    CHECK(ed.controls[MixPitch].knob.isVisible() && ed.controls[PitchRoute].choice.isVisible());
+    for (int id : {PitchEnv, PitchAttack, PitchDecay, PitchCurve})
+        CHECK(!ed.controls[id].knob.isVisible());
     ed.tabs[10].onClick();
     ed.change(DirtModel, 6);
     ed.change(CrushBits, 4);
