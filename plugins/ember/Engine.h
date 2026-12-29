@@ -1395,6 +1395,7 @@ struct PitchContour {
 };
 struct Voice {
     PitchContour pitchContour;
+    float monitor[2]{};
     DigitalOsc digital[2];
     HighPassStage highPass;
     int lastHP = 0;
@@ -1764,6 +1765,7 @@ struct Engine {
                     cv = v.slew[j];
                 }
                 cv *= p[OnL1 + j] * std::min(1.f, v.ms / (.000001f + p[Delay1 + j]));
+                v.monitor[j] = cv;
             }
             mod[7] = mapped(0) + pressure*p[PressureLevel];
             mod[0] = mapped(1) * .8f;

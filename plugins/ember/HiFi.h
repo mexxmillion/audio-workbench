@@ -76,3 +76,100 @@ struct StereoDisplay : Component, private Timer {
         }
     }
 };
+
+// The audio thread publishes a pair of signed control values at 180 Hz.
+// Spare history keeps the writer away from the visible half-second window.
+struct LfoHistory {
+    static constexpr unsigned capacity = 256, window = 90;
+    std::atomic<unsigned> frames[capacity]{}, head{0};
+    double clock = 0;
+    void capture(const Engine &e) noexcept {
+        clock += 180;
+        if (clock < e.sr)
+            return;
+        clock -= e.sr;
+        const Voice *voice = nullptr;
+        for (const auto &v : e.voices)
+            if ((v.on || v.amp.y) && (!voice || (v.on != voice->on ? v.on : v.age > voice->age)))
+                voice = &v;
+        unsigned frame = 0;
+        if (voice)
+            for (int j = 0; j < 2; ++j)
+                if (e.p[OnL1 + j] > 0)
+                    frame |= unsigned(128 + roundToInt(127 * jlimit(-1.f, 1.f, voice->monitor[j]))) << (8 * j);
+        unsigned n = head.load(std::memory_order_relaxed);
+        frames[n % capacity].store(frame, std::memory_order_relaxed);
+        head.store(n + 1, std::memory_order_release);
+    }
+};
+
+struct LfoDisplay : Component, private Timer {
+    LfoHistory &history;
+    unsigned last = 0;
+    std::array<unsigned, LfoHistory::window> trace{};
+    int missed = 0;
+    explicit LfoDisplay(LfoHistory &h) : history(h) {
+        setInterceptsMouseClicks(false, false);
+        startTimerHz(30);
+    }
+    void timerCallback() override {
+        unsigned n = history.head.load(std::memory_order_acquire);
+        if (n == last) {
+            if (missed < 8 && ++missed == 8) {
+                trace.fill(0);
+                repaint();
+            }
+            return;
+        }
+        missed = 0;
+        last = n;
+        bool changed = false;
+        for (unsigned i = 0; i < trace.size(); ++i) {
+            unsigned next = history.frames[(n - LfoHistory::window + i) % LfoHistory::capacity].load(
+                std::memory_order_relaxed);
+            changed |= trace[i] != next;
+            trace[i] = next;
+        }
+        if (changed)
+            repaint();
+    }
+    void paint(Graphics &g) override {
+        for (int j = 0; j < 2; ++j) {
+            int y = 39 * j;
+            g.setColour(Colour(0xff505458));
+            g.fillRoundedRectangle(0, y + 1, getWidth(), 28, 2);
+            g.setColour(Colour(0xff070f10));
+            g.fillRoundedRectangle(0, y, getWidth(), 28, 2);
+            g.setColour(phosphor.withAlpha(.1f));
+            for (int x = 6; x < getWidth() - 10; x += 13)
+                g.drawVerticalLine(x, y + 3, y + 25);
+            g.drawHorizontalLine(y + 14, 4, getWidth() - 12);
+            Path wave;
+            bool pen = false;
+            float level = 0;
+            for (unsigned i = 0; i < trace.size(); ++i) {
+                int raw = (trace[i] >> (8 * j)) & 255;
+                float value = raw ? (raw - 128) / 127.f : 0.f;
+                float x = 4 + i * (getWidth() - 18.f) / (trace.size() - 1);
+                float v = y + 14 - 9.5f * value;
+                if (raw) {
+                    if (pen)
+                        wave.lineTo(x, v);
+                    else
+                        wave.startNewSubPath(x, v);
+                }
+                pen = raw != 0;
+                level = raw ? .5f + .5f * value : 0.f;
+            }
+            for (float w : {5.f, 2.7f, 1.15f}) {
+                g.setColour(phosphor.withAlpha(w > 2 ? .11f : .98f));
+                g.strokePath(wave, PathStrokeType(w, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+            float cx = getWidth() - 7, cy = y + 14;
+            g.setColour(phosphor.withAlpha(.24f * level));
+            g.fillEllipse(cx - 5, cy - 5, 10, 10);
+            g.setColour(phosphor.withAlpha(.10f + .90f * level));
+            g.fillEllipse(cx - 2.5f, cy - 2.5f, 5, 5);
+        }
+    }
+};

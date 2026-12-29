@@ -166,6 +166,7 @@ static Font digits(float height);
 #include "HiFi.h"
 struct Instrument : AudioProcessor {
     OutputPeaks outputPeaks;
+    LfoHistory lfoHistory;
     State state{*this, nullptr, "Ember", layout()};
     Engine engine;
     MidiKeyboardState keys;
@@ -285,6 +286,7 @@ struct Instrument : AudioProcessor {
             }
             float pair[2];
             engine.render(pair);
+            lfoHistory.capture(engine);
             l[j] = pair[0];
             r[j] = pair[1];
             peakL = std::max(peakL, std::abs(pair[0]));
@@ -540,6 +542,7 @@ struct PerformanceWheel : Component {
 struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
     StereoDisplay stereo{synth.outputPeaks};
+    LfoDisplay lfoDisplay{synth.lfoHistory};
     Image metal = ImageCache::getFromMemory(BinaryData::Metal_png, BinaryData::Metal_pngSize);
     String programCaption;
     PerformanceWheel pitchWheel{true, synth.pendingBend}, modWheel{false, synth.pendingMod};
@@ -842,6 +845,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         menu.getProperties().set("patch", true);
         menu.setColour(ComboBox::textColourId, phosphor);
         addAndMakeVisible(stereo);
+        addAndMakeVisible(lfoDisplay);
         controls[Gain].knob.getProperties().set("master", true);
         for (auto *b : {&init, &undo, &stop})
             b->getProperties().set("deck", true);
@@ -1280,6 +1284,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         prev.setBounds(179, 22, 23, 29);
         menu.setBounds(203, 28, 178, 29);
         next.setBounds(381, 22, 23, 29);
+        lfoDisplay.setBounds(169, 651, 74, 68);
         stereo.setBounds(414, 15, 271, 42);
         init.setBounds(700, 26, 46, 29);
         undo.setBounds(747, 26, 68, 29);
@@ -1713,20 +1718,20 @@ struct Editor : AudioProcessorEditor, private Timer {
         // Keep the same attached controls in the performance strip on every page.
         for (int j = 0; j < 2; j++) {
             int y = 650 + j * 39;
-            power(OnL1 + j, 26, y, 74, 29);
-            put(Shape1 + 2 * j, 100, y, 97, 30, "-", OnL1 + j);
+            power(OnL1 + j, 26, y, 58, 29);
+            put(Shape1 + 2 * j, 84, y, 84, 30, "-", OnL1 + j);
             stripClock[j] = int(value(Clock1 + j));
             if (!stripClock[j])
-                put(L1 + 2 * j, 197 + 65 * j, 638, 65, 91, j ? "Rate 2" : "Rate 1", OnL1 + j);
+                put(L1 + 2 * j, 245 + 65 * j, 638, 65, 91, j ? "Rate 2" : "Rate 1", OnL1 + j);
             else if (page != 2)
-                put(Clock1 + j, 197 + 65 * j, 638, 65, 91, j ? "Sync 2" : "Sync 1", OnL1 + j);
+                put(Clock1 + j, 245 + 65 * j, 638, 65, 91, j ? "Sync 2" : "Sync 1", OnL1 + j);
         }
-        put(CrossL, 326, 638, 78, 91, "LFO mix");
+        put(CrossL, 375, 638, 70, 91, "LFO mix");
         const char *names[] = {"Pitch", "Cutoff", "Amp", b == 4 ? "Shape" : "Width", "Pan"};
         for (int i = 0; i < 5; i++) {
-            int x = 411 + 74 * i;
-            put(MixPitch + i, x, 630, 74, 78, names[i]);
-            put(PitchRoute + i, x, 708, 74, 30, "-");
+            int x = 450 + 67 * i;
+            put(MixPitch + i, x, 630, 67, 78, names[i]);
+            put(PitchRoute + i, x, 708, 67, 30, "-");
         }
         put(Mode, 788, 630, 102, 51, "Voice");
         put(NotePriority, 788, 684, 102, 51, "Priority");
@@ -1802,16 +1807,17 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.drawHorizontalLine(625, 21, 1079);
         g.setColour(Colour(0x77aba39b));
         g.drawHorizontalLine(626, 21, 1079);
-        g.drawVerticalLine(407, 633, 733);
+        g.drawVerticalLine(447, 633, 733);
         g.drawVerticalLine(785, 633, 733);
         g.setColour(copper);
-        g.fillRect(329, 627, 72, 2);
-        text("LFO  /  WAVEFORM", 28, 627, 165, 21, 12, cream);
+        g.fillRect(378, 627, 64, 2);
+        text("LFO  /  WAVEFORM", 28, 627, 139, 21, 12, cream);
+        text("LFO OUT", 169, 627, 74, 21, 12, cream);
         if (page == 2)
             for (int j = 0; j < 2; j++)
                 if (stripClock[j]) {
-                    text(j ? "SYNC 2" : "SYNC 1", 197 + j * 65, 638, 65, 20, 12, cream);
-                    text(controls[Clock1 + j].choice.getText(), 197 + j * 65, 663, 65, 30, 14, copper);
+                    text(j ? "SYNC 2" : "SYNC 1", 245 + j * 65, 638, 65, 20, 12, cream);
+                    text(controls[Clock1 + j].choice.getText(), 245 + j * 65, 663, 65, 30, 14, copper);
                 }
 
         for (auto &card : plates) {

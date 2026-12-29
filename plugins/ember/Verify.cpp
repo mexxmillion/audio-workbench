@@ -197,13 +197,22 @@ int main() {
         MidiBuffer notes;
         for (int note : {48, 55, 62, 67})
             notes.addEvent(MidiMessage::noteOn(1, note, .85f), 0);
-        for (int i = 0; i < 18; ++i)
+        for (int i = 0; i < 54; ++i)
             synth.processBlock(output, notes);
         ed.timerCallback();
         auto now = ed.stereo.last + 33;
         ed.stereo.sample(now);
         CHECK(ed.stereo.channels[0].level > -48 && ed.stereo.channels[1].level > -48);
+        ed.lfoDisplay.timerCallback();
+        auto &trace = ed.lfoDisplay.trace;
+        CHECK(trace.back() && trace[0] != trace[30]);
+        CHECK((trace.back() & 255) && (trace.back() >> 8));
         snap("HiFi.png");
+        ed.change(OnL1, 0);
+        synth.processBlock(output, notes);
+        ed.lfoDisplay.timerCallback();
+        CHECK(!(trace.back() & 255) && (trace.back() >> 8));
+        ed.change(OnL1, 1);
         ed.tabs[1].onClick();
         ed.scoop.onClick();
         ed.timerCallback();
