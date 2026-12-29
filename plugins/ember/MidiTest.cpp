@@ -11,7 +11,7 @@ std::vector<float> render(int index,float depth,int note,float velocity){
 }
 int main(){
  auto neutral=render(KeyMap,0,60,64.f/127);
- for(int i=VelocityMap;i<Count;i++){
+ for(int i=VelocityMap;i<StackMode;i++){
  assert(render(i,.6f,60,64.f/127)==neutral);
  int n=i>=KeyMap?72:60;float v=i>=KeyMap?64.f/127:.91f;
  auto up=render(i,.55f,n,v),down=render(i,-.55f,n,v);double error=0;

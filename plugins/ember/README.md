@@ -1,4 +1,55 @@
-# Ember 1.4
+# Ember 1.7
+
+A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
+
+## Play the new patches
+
+- **Glass Current** pairs a digital saw stack and phase warp through the Tube mixer and a pre-filter high-pass.
+- **Copper Fold** combines analog waveforms, the Fold mixer and an envelope-driven Bite high-pass.
+- **Phase Bells** feeds FM and additive harmonics through Ring and the feedback return.
+
+## Sound and Signal
+
+Choose Digital in the oscillator menu. Each oscillator has its own tuning, level and Shape. Shape controls detune for Super saw, the split point for Phase warp, partial count for Harmonics, modulation index for FM pair and width for Pulse. LFO 2 shape affects both oscillators. Modulation page Width routes also affect shape.
+
+The mixer menu adds Tube (asymmetric drive), Ring (blend the A and B product with their sum) and Fold (triangle wavefolding). Ring needs both sources audible for a fully wet signal. For host automation Digital bank overrides the original oscillator bank, and Mixer extension overrides the original mixer. This preserves the original choice ranges.
+
+Use Signal to edit the HPF / feedback selector below the Sound mixer. Bypass leaves the new stage out. Pre and Bite process the mixer before the main filter, while Post follows the main filter. The bipolar depth uses the filter envelope. Bite adds saturation and two different resonance colors. Feedback returns a limited copy of the previous oversample to the mixer. It can operate alongside D Overdrive's own feedback. Start low.
+
+## Space
+
+Echo and Reverb have independent engine selectors. New patches use TideEcho II and MoonHall II. The processors and preset data are adapted from the Soundings II source in this repository. They run inside Ember, with echo feeding reverb before master processing. Both offer 32 controls and 16 presets each. Loading an FX preset enables that processor and the rack. Effects provides quick controls. Use Free sync for manual time. Synced pulse gates follow the host beat position when the transport provides it. The delay buffers cap the longest times at approximately 6.2 seconds for echo and 4.2 seconds for reverb pre-delay.
+
+Sessions from before 1.7 restore Classic echo and reverb with the new HPF bypassed. Select the newer engine on Space to opt in. Existing mix, room size and motion controls are shared where applicable. Other detailed parameters keep separate settings. Switching circuits during playback can create a transient. The digital and nonlinear models use 2x processing and extreme settings can still alias.
+
+## Verification
+
+Build against JUCE 8.0.6 using the instructions below. Compile the individual test programs with clang++ -O3 -std=c++17. SignalTest.cpp exercises 2,100 signal paths, high-pass rejection and all 32 effect programs. It writes a stereo 48 kHz float32 audition of the three new patches to stdout. Redirect this to a file. EnvelopeTest.cpp measures segment times and sustain. MidiTest.cpp checks the 28 performance routes. Verify.cpp tests editor bindings, FX recall and state migration.
+
+Open Voice → Performance → ADSR timing. New patches use Calibrated. Sessions saved before 1.6.1 load in Legacy so you can compare the original behavior or switch to Calibrated without changing the patch.
+
+In Calibrated mode attack reaches peak, decay reaches the sustain level and release reaches zero at the indicated durations. Sustain is a linear envelope value. The preview shows the base curve with minimum widths for short stages and an illustrative hold. D RC Tail can override release. Select Free for independent timing. To isolate ADSR start with Init. Key tracking, tolerance, velocity, MIDI mappings, filter lag and effects can change what you hear.
+
+For the timing tests compile Source/EnvelopeTest.cpp with clang++ -std=c++17 -O3.
+
+## Hardware panels
+On Sound, choose oscillators, mixer, filter and both envelopes independently. Load DJP - Honey for an example with three hardware families. The controls follow each selected module. D uses silver caps, J uses white fader markers and blue panels, and P uses black ribbed knobs. The D Series filter selector beside Drive switches between Ladder and Cascade. Cascade uses orange fader markers. The host still identifies the D family as D Ladder for compatibility. The 32 to 2 ft range controls on D oscillators A and B adjust octaves independently of Tune.
+
+The drawings are original interpretations. Existing parameter IDs are unchanged.
+
+## Solar Brass
+Choose Solar Brass at the bottom of the preset menu. Play a short chord gently, then hit it hard. Hold a chord and raise the wheel for brightness. Channel pressure adds vibrato.
+
+The patch follows the edited screenshots of HS Strahlemann. Only the first saw is audible in each stack layer. B and C are parked and can be switched on. The feedback mixer adds pink noise. The effects rack starts bypassed. Exact cutoff, noise gain, envelope times, modulation scaling and circuit response are estimates.
+
+## Analog
+
+- Pair allocates two cards per note from a pool of twelve. Pair tune sets the offset on each side of center. Pair pan controls stereo separation. VCO spread scales fixed oscillator offsets across eight repeating calibration patterns. Pitch wander adds slow independent drift. Phase reset at 100% starts each fresh oscillator at zero.
+- Select D Series on Sound and Cascade on Analog for the four-stage filter. Slope selects the second or fourth stage. Roughness pushes the stages into saturation. Tolerance also affects oscillator pitch and envelope timing.
+- Env velocity scales the filter envelope. Env key shortens its stages at higher pitches. AT vibrato needs LFO 1 enabled.
+- Lag depth sends the squared filter envelope through a smoothing stage to cutoff. For a rounder onset try 25 ms. Add depth sends the sum of amp envelope and wheel to cutoff. These paths are independent of the regular Env amount dial. Filter env to amp reduces the attack level when negative.
+
+Build the source in a local temporary directory with JUCE 8.0.6. SolarTest.cpp emits the eight-second stereo float32 demonstration at 48 kHz on stdout. Compile with clang++ -std=c++17 -O3. Verify.cpp checks the editor and preset state. Run verify.py from Source after a Release build in Source/build with Unix Makefiles.
 
 An original 12-voice instrument for Apple Silicon, with a mono legato mode. The local build is ad hoc signed. The AU and VST3 appear under Copper Sound. Open Ember.app for standalone use. Choose an audio output and MIDI input in the standalone settings or click the keyboard. In Live, rescan Plug-Ins if needed. In Logic, select AU Instruments → Copper Sound → Ember on a software instrument track.
 
@@ -14,17 +65,15 @@ Try Copper Keys with velocity to cutoff at +25% and key position to amp release 
 
 Click **INIT** to start with one saw, an open filter, no active modulation and a bypassed effects rack. **Undo Init** recalls the patch you had immediately before initializing, including your edits, while this editor remains open and before choosing another preset. Click a dark OFF switch to enable its section. Amber means on. Dimmed controls retain their settings. Drag dials vertically and double-click for the Init setting.
 
-**Hybrid.mp3** plays preset 11, DJP - Honey, for six seconds, followed by preset 12, PJD - Velvet, for six seconds. Load either one and change just the mixer to hear how it affects a held chord. Lower Output before increasing feedback.
-
-### Seven independent modules
+### Original analog modules
 
 The three dropdowns across the top of Sound change the signal path. The two dropdowns beside the envelope displays and the two on Arp & LFO select the other four modules. Common controls like cutoff and mix levels follow you between models. Model-specific controls are remembered when hidden. Switching models during a sustained note can create a transient.
 
 | Slot | Choices and controls |
 | --- | --- |
 | Oscillators | D Triple VCO gives three tuneable sources with C-to-A FM on Voice. J Single DCO shares a timer between saw, pulse and divided sub. Choose PWM source and depth. P Dual VCO adds B-to-A sync, pitch and width modulation and B-to-filter FM. Custom keeps the individually assignable original cores. |
-| Mixer | D Overdrive feeds the filter output back into the saturating sum. J High-pass offers bass boost, flat and three cuts ahead of the filter. P Channel VCA saturates the individual oscillator channels with a color control. Linear is the clean alternative. |
-| Filter | D Ladder offers 12 and 24 dB taps. J OTA uses faders, selectable responses and envelope polarity. P 3320 adds a bipolar velocity-to-cutoff control. Three additional 12 dB modes are also available. |
+| Mixer | D Overdrive feeds the filter output back into the saturating sum. J High-pass offers bass boost, flat and three cuts ahead of the filter. P Channel VCA saturates the individual oscillator channels with a color control. Linear is the clean alternative. See Sound and Signal for the additional mixers. |
+| Filter | D Series offers 12 and 24 dB taps. J OTA uses faders, selectable responses and envelope polarity. P 3320 adds a bipolar velocity-to-cutoff control. Three additional 12 dB modes are also available. |
 | Amp and filter envelopes | Choose each separately. D RC offers a free release, one linked to decay, or a short tail. J Digital uses faders and pitch-dependent rates. P Curve changes the response and adds velocity sensitivity. The preview sketches the base contour. |
 | LFO 1 and LFO 2 | Analog adds adjustable rate wander. Stepped quantizes the modulation level. Lag smooths transitions. Choose independent shapes, clocks, fades, reset behavior and start phase. The Global reset option uses the Voice setting. |
 
@@ -36,22 +85,6 @@ On **Arp & LFO**, turn ARP on in the header and hold a chord. Host uses project 
 
 The independent slots draw on the [Diva guide's module workflow](https://u-he.com/downloads/manuals/plugins/diva/Diva-user-guide.pdf#page=31), the cutoff hierarchy in the [Sequential Take 5 guide](https://sequential.com/wp-content/uploads/2022/06/Take-5-Users-Guide-1.1.pdf#page=30) and the faders in the [Roland JUNO-X guide](https://static.roland.com/assets/media/pdf/JUNO-X_Startup_eng01_W.pdf#page=9). Ember uses its own DSP and interface.
 
-## Listening examples
-
-Ember.mp3 runs through the first nine presets for five seconds each. Start with Rubber Bass for the D voice, Velvet Horizon for a linked J voice, Solstice Brass for the P voice and Midnight Relay for oscillator sync with an arp. The preset selector loads a new sound and replaces current edits. Save edits with your DAW project or host preset function.
-
-The original 1.1 comparison Matched.wav repeats A1, A2, E3, A3, E4, A4, E5 and A5 using A4 = 440 Hz. The same phrase starts every four seconds. Dry.wav leaves the original levels intact. Matched.wav equalizes the RMS of each four-second phrase. All effects are bypassed.
-
-| Start in seconds | What changes in each group |
-| --- | --- |
-| 0 / 4 / 8 | D, J and P oscillator A, using simultaneous saw and pulse, same open ladder and linear mixer |
-| 12 / 16 / 20 | D ladder, J OTA and P 3320, using the same saw at 880 Hz cutoff and 72% resonance |
-| 24 / 28 / 32 | Complete D, J and P voice examples based on Rubber Bass, Velvet Horizon and Solstice Brass |
-
-## Checks
-
-Modules.cpp rendered short notes through 2,187 combinations of the seven three-way model selectors. Modules.csv uses bank IDs 1–3 and zero-based choices for the other six selectors, in menu order. The tests check for audible finite samples. They do not assess subjective tone or every knob position. The live editor harness also exercised source switches, preset changes, Init, Undo Init and loading a simulated older parameter tree. Test a copy of an existing project before replacing a saved performance. The installed VST3 scan and Audio Unit validation passed. AU reported four default-value warnings at sub-display precision for Speed, Tape time, High cut and Width C.
-
 ## What the circuit models represent
 
 The design combines hardware-inspired behaviors with extensions such as interchangeable waveforms, a third oscillator in poly mode and separate direct modulation paths. The coefficients for drive, current limits, component spread, waveform curvature, resonance compensation and envelope response are engineering choices. No physical unit was measured and no individual model was fitted to isolated hardware recordings. The J voice combines a 106-style clock with a 6-inspired resonance path. The P voice takes Rev 3 as its reference. These are approximate nonlinear models, with shared supporting DSP, 2× voice processing, band-limited step corrections and a half-band decimator. Extreme sync, high pitch and audio-rate modulation can still alias.
@@ -59,10 +92,6 @@ The design combines hardware-inspired behaviors with extensions such as intercha
 - The [Model D manual](https://cdn.inmusicbrands.com/Moog/Model%20D/Minimoog_Model_D_Manual.pdf#page=16) and [service manual](https://www.benmook.com/tech/documents/Schematics%202/Schematics%201/minimoog2.pdf#page=4) informed independent ramp oscillators, pulse variants and the hybrid waveform. The nonlinear ladder uses differences of saturated node signals, drawing on [Huovilainen](https://www.dafx.de/paper-archive/2004/P_061.PDF) and [Levien](https://www.levien.com/ladder.pdf). Ember uses an approximate iterative trapezoidal solve.
 - [Roland service notes](https://www.synfo.nl/servicemanuals/Roland/ROLAND_JUNO-106_SERVICE_NOTES_1st.pdf#page=9) and [Electric Druid’s DCO analysis](https://electricdruid.net/roland-juno-dcos/) describe the counter, reset ramp, comparator pulse and sub divider. The timer range selection is simplified. [IR3109 circuit analysis](https://electricdruid.net/roland-filter-designs-with-the-ir3109-or-as3109/) explains the compensating input and limiting feedback OTA.
 - The [Prophet-5 Rev 3 service manual](https://seriescircuits.com/wp-content/uploads/2023/12/Sequential-Circuits-Prophet-5-Rev-3-Service-Manual.pdf#page=21) describes B-to-A sync and modulation. [CEM3340 circuit notes](https://electricdruid.net/cem3340-vco-voltage-controlled-oscillator-designs/) and the [CEM3320 datasheet](https://www.synfo.nl/datasheets/CEM3320.pdf) informed waveform shaping and a weak asymmetric gain-cell term. Ember does not reproduce the original chip's distortion specifications.
-
-## Response measurements
-
-Response.svg shows a subset of Response.csv. Measure.cpp tests the three isolated low-pass filters with 12 sine frequencies, three input peaks and three resonance settings at 96 kHz. Each test allows 200 ms to settle then measures one second of the fundamental and second and third harmonics. Gain is relative to the input. Harmonics are relative to the output fundamental. Tiny numerical residuals below −120 dBc have little practical meaning. The 880 Hz setting is the nominal pole frequency. The full four-pole response has a different −3 dB point. These tests isolate frequency and level dependence by excluding keyboard tracking, oscillators, envelopes, effects and mixer.
 
 ## Source
 
@@ -72,5 +101,3 @@ Build with CMake, Apple Clang and JUCE 8.0.6. Use a local build directory outsid
 cmake -S . -B /private/tmp/ember-build -DJUCE_DIR=/path/to/JUCE -DCMAKE_BUILD_TYPE=Release
 cmake --build /private/tmp/ember-build -j6
 ```
-
-Test.cpp, Measure.cpp and Compare.cpp compile independently with clang++ -std=c++17 -O3. Test emits stereo float32 at 48 kHz on stdout and runs cutoff sweeps. Compare emits dry stereo float32. Measure emits CSV. Report.py reads build/compare.raw and Response.csv. Verify.cpp exercises the JUCE editor, host state recall and MIDI. Check the JUCE licensing terms before redistributing builds.
