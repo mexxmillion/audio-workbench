@@ -42,7 +42,7 @@ struct Hardware : LookAndFeel_V4 {
     void drawRotarySlider(Graphics &g, int x, int y, int w, int h, float pos, float start, float end,
                           Slider &s) override {
         float cx = x + w * .5f, cy = y + h * .5f, R = std::min(w, h) * .465f, angle = start + (end - start) * pos;
-        const bool big = R > 44, prophet = family == 2, metal = family == 0;
+        const bool big = R > 44, prophet = family == 2, metal = family == 0 || family == 4;
         auto colour = copper;
         auto mark = [&](float a, float from, float to, float width) {
             float u = std::sin(a), v = -std::cos(a);
@@ -81,7 +81,7 @@ struct Hardware : LookAndFeel_V4 {
         disc(r + 1.1f, 1.2f, Colour(0xff090808));
         bevel(r, 0, 0xff847e75, 0xff070608);
         bevel(r * .95f, 0, 0xff424145, 0xff0a0909);
-        if (s.getProperties().contains("master") || family == 4) {
+        if (s.getProperties().contains("master")) {
             // Turned aluminium cap with a dark witness line.
             bevel(r, 0, 0xffefeee7, 0xff414344);
             bevel(r * .94f, 0, 0xff565859, 0xffdfddd4);

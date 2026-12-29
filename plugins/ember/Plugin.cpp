@@ -393,67 +393,20 @@ struct Skin : Hardware {
         if (b.getProperties().contains("route"))
             return;
         bool on = b.getToggleState();
-        if (b.getProperties().contains("deck")) {
+        const bool selector = b.getProperties().contains("selector");
+        const bool indicator = selector || b.getProperties().contains("rocker");
+        if (indicator || b.getProperties().contains("deck")) {
             g.setColour(Colour(0xff080a0b));
             g.fillRect(b.getLocalBounds());
-            auto top = down ? 0xff303334 : 0xff66686a;
+            auto top = down ? 0xff303334 : hover ? 0xff77797b : 0xff66686a;
             g.setGradientFill(ColourGradient(Colour(top), 0, 1, Colour(0xff242629), 0, r.getBottom(), false));
             g.fillRect(r);
-            g.setColour(Colours::white.withAlpha(.4f));
+            g.setColour(Colours::white.withAlpha(down ? .12f : .4f));
             g.drawHorizontalLine(2, 2, r.getRight() - 1);
-            if (b.getProperties().contains("rocker")) {
-                g.setColour(on ? phosphor : Colour(0xff16191b));
+            if (indicator) {
+                g.setColour(on ? (selector ? copper : phosphor) : Colour(0xff16191b));
                 g.fillRect(b.getWidth() / 2 - 9, 4, 18, 2);
             }
-            return;
-        }
-        if (b.getProperties().contains("selector")) {
-            // Short-travel ivory function key in a recessed well. Its legend is printed on the chassis.
-            auto well = Rectangle<float>(6, 5, 24, 23);
-            g.setColour(Colour(0xff080809));
-            g.fillRoundedRectangle(well, 2);
-            auto key = well.reduced(2);
-            g.setColour(Colour(0xff746e62));
-            g.fillRoundedRectangle(key, 1.5f);
-            key.removeFromBottom(down ? 1 : 4);
-            if (down)
-                key.translate(0, 1);
-            g.setGradientFill(
-                ColourGradient(Colour(hover ? 0xfffffcf2 : 0xffe1dacc), 0, 5, Colour(0xffbdb6a9), 0, 23, false));
-            g.fillRoundedRectangle(key, 1);
-            g.setColour(Colour(0xfffcf8ec));
-            g.drawHorizontalLine(7, 9, 27);
-            g.setColour(Colour(0xff423f39));
-            g.fillRoundedRectangle(12, 12, 12, 5, 1);
-            g.setColour(on ? Colour(0xffff8a16) : Colour(0xff302621));
-            g.fillRect(13, 13, 10, 3);
-            if (on) {
-                g.setColour(Colour(0xffffe18c));
-                g.fillRect(14, 14, 8, 1);
-                g.setColour(Colour(0x45ff861e));
-                g.fillRoundedRectangle(10, 10, 16, 9, 3);
-            }
-            return;
-        }
-        if (!b.getTitle().isEmpty() && b.getProperties().contains("rocker")) {
-            g.setColour(Colour(0xff080809));
-            g.fillRoundedRectangle(r, 3);
-            r = r.reduced(2);
-            g.setGradientFill(ColourGradient(Colour(down ? 0xff171719 : 0xff514f50), 0, r.getY(),
-                                             Colour(0xff1a191b), 0, r.getBottom(), false));
-            g.fillRoundedRectangle(r, 2);
-            g.setColour(hover ? cream : Colour(0xff6b6662));
-            g.drawRoundedRectangle(r, 2, 1);
-            float cx = r.getX() + 9, cy = r.getCentreY();
-            g.setColour(Colours::black);
-            g.fillEllipse(cx - 5, cy - 5, 10, 10);
-            if (on) {
-                g.setColour(Colour(0x44ff521c));
-                g.fillEllipse(cx - 7, cy - 7, 14, 14);
-            }
-            g.setGradientFill(ColourGradient(Colour(on ? 0xfffff3af : 0xff663d35), cx - 1, cy - 1,
-                                             Colour(on ? 0xfffa4015 : 0xff241917), cx + 2, cy + 2, true));
-            g.fillEllipse(cx - 3.6f, cy - 3.6f, 7.2f, 7.2f);
             return;
         }
         g.setColour(Colour(0xff090909));
@@ -476,26 +429,17 @@ struct Skin : Hardware {
             g.drawFittedText(b.getButtonText() + "  ›", area, Justification::centredLeft, 1);
             return;
         }
-        if (b.getProperties().contains("deck")) {
-            g.setFont(silk(11.6f, .015f));
-            g.setColour(b.isEnabled() ? cream : cream.withAlpha(.48f));
-            g.drawFittedText(b.getButtonText().toUpperCase(), area.translated(0, rocker ? 2 : 0),
+        if (key || rocker || b.getProperties().contains("deck")) {
+            g.setFont(key ? silk(12.2f, .035f) : silk(11.6f, .015f));
+            g.setColour(!b.isEnabled() ? cream.withAlpha(.48f) : key && b.getToggleState() ? copper : cream);
+            g.drawFittedText(b.getButtonText().toUpperCase(), area.translated(0, key || rocker ? 2 : 0),
                              Justification::centred, 1);
-            return;
-        }
-        if (key) {
-            area.removeFromLeft(35);
-            g.setColour(b.getToggleState() || hover ? copper : cream);
-            g.setFont(silk(12.2f, .035f));
-            g.drawFittedText(b.getButtonText(), area, Justification::centredLeft, 1);
             return;
         }
         if (b.getToggleState() && b.getProperties().contains("dirtKey")) {
             g.setColour(copper);
             g.fillRect(area.getCentreX() - 17, 3, 34, 2);
         }
-        if (rocker)
-            area.removeFromLeft(15);
         g.setColour(b.getToggleState() || hover ? cream : Colour(0xffccc4b9));
         g.setFont(silk(12.4f));
         auto str = b.getButtonText();
@@ -892,7 +836,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         menu.setColour(ComboBox::textColourId, phosphor);
         addAndMakeVisible(stereo);
         controls[Gain].knob.getProperties().set("master", true);
-        for (auto *b : {&init, &undo, &stop, &controls[Bypass].button, &controls[OnArp].button})
+        for (auto *b : {&init, &undo, &stop})
             b->getProperties().set("deck", true);
         menu.setJustificationType(Justification::centred);
         menu.onChange = [this] {
@@ -1335,7 +1279,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                         : id == 0 || id == 1 || id == 9 ? 84
                                                         : 92;
             tabs[id].setVisible(true);
-            tabs[id].setBounds(xKey, 74, width, 33);
+            tabs[id].setBounds(xKey + 1, 76, width - 2, 29);
             tabs[id].setToggleState(page == id, dontSendNotification);
             xKey += width;
         }
