@@ -23,7 +23,7 @@ Personal archive of macOS plugins, Max for Live devices and Ableton controller s
 
 ## Restore on a Mac
 
-1. Download the private release archive and compare its SHA-256 with the release checksum. Copy the contents of VST3 and Components into their matching folders under `~/Library/Audio/Plug-Ins/`. Keep existing versions backed up. The Standalone folder contains Ember.
+1. Download the [Mac archive](https://github.com/mexxmillion/audio-workbench/releases/tag/archive-2026-12-28) and compare its SHA-256 with the release checksum. Copy the contents of VST3 and Components into their matching folders under `~/Library/Audio/Plug-Ins/`. Keep existing versions backed up. The Standalone folder contains Ember.
 2. For Prism Steps, keep each .amxd beside its JavaScript file in Live’s User Library under Presets/MIDI Effects/Max MIDI Effect.
 3. For the five inline audio devices, install their VST3s first. From the repo root run `./make-live.sh` with Python 3 and Live 12 Suite installed. This writes account-specific .amxd files alongside the panels in ableton/max-for-live. Copy the Soundings, SoundingsII and StillRoomLive folders into Presets/Audio Effects/Max Audio Effect in the User Library.
 4. Copy the desired Launchkey script folder to the User Library’s Remote Scripts folder. Restart Live and select the corresponding control surface.
@@ -44,4 +44,4 @@ The checks use Node and Python 3 for simulated panel controls, sequencer tests a
 
 ## Keep the archive current
 
-This is a snapshot. Editing an installed plugin or a separate project folder will not update GitHub. Work in this clone or copy revised source here, run the checks, review the changes with git status and git diff, then commit and push. Keep compiled bundles in versioned private releases.
+This is a snapshot. Editing an installed plugin or a separate project folder will not update GitHub. Work in this clone or copy revised source here, run the checks, review the changes with git status and git diff, then commit and push. Keep compiled bundles in versioned releases.
