@@ -58,6 +58,25 @@ int main() {
                 CHECK(std::abs(hz - 440 * std::exp2((src ? depth : -depth) / 12.f)) < .25f);
             }
     fprintf(stderr, "Pitch direction and source checks passed in all banks.\n");
+    for (int id : {VelocityPitch, KeyPitch, PressurePitch, WheelPitch}) {
+        for (int depth : {-12, 12}) {
+            Engine e;
+            e.target = preset(9);
+            e.target[id] = depth;
+            e.prepare(48000);
+            e.pressure = id == PressurePitch ? 1.f : 0.f;
+            e.wheel = id == WheelPitch ? 1.f : 0.f;
+            int note = id == KeyPitch ? 84 : 69;
+            e.note(note, id == VelocityPitch ? 1.f : 64.f / 127.f);
+            float out[2];
+            for (int k = 0; k < 3600; ++k)
+                e.render(out);
+            float phase = e.voices[0].pa;
+            e.render(out);
+            float measured = wrap(e.voices[0].pa - phase) * 48000;
+            CHECK(std::abs(measured - 440 * std::exp2((note + depth - 69) / 12.f)) < .25f);
+        }
+    }
     bool seen[Count]{};
     auto snap = [&](String file) {
         auto image = ed.createComponentSnapshot(ed.getLocalBounds());
@@ -80,17 +99,31 @@ int main() {
                 CHECK(v.isVisible() && key.isVisible() && v.getY() == key.getY());
                 CHECK(v.getX() + 533 == key.getX());
             }
-            for (int id : {Vel, FilterVel, FilterKey, AddDepth, Bend, Vib}) {
+            for (int id : {Vel, FilterVel, FilterKey, AddDepth, Bend, Vib, VelocityPitch, KeyPitch, PressurePitch,
+                           WheelPitch}) {
                 CHECK(ed.controls[id].knob.isVisible());
             }
             MidiBuffer events;
             events.addEvent(MidiMessage::noteOn(1, 60, (uint8)103), 0);
             events.addEvent(MidiMessage::channelPressureChange(1, 72), 2);
             events.addEvent(MidiMessage::controllerEvent(1, 1, 38), 3);
+            events.addEvent(MidiMessage::pitchWheel(1, 12288), 4);
             AudioBuffer<float> block(2, 128);
             synth.processBlock(block, events);
             ed.timerCallback();
             CHECK(ed.meters[0] == 103 && ed.meters[1] == 72 && ed.meters[2] == 38);
+            CHECK(ed.pitchWheel.position == .5f && std::abs(ed.modWheel.position - 38.f / 127) < .001f);
+            ed.pitchWheel.held = ed.modWheel.held = true;
+            ed.pitchWheel.send(-1);
+            ed.modWheel.send(.75f);
+            synth.processBlock(block, events);
+            CHECK(synth.engine.bend == -1 && synth.engine.wheel == .75f);
+            ed.pitchWheel.release();
+            ed.modWheel.release();
+            synth.processBlock(block, events);
+            ed.timerCallback();
+            CHECK(synth.engine.bend == 0 && synth.engine.wheel == .75f);
+            CHECK(ed.pitchWheel.position == 0 && ed.meters[2] == 95);
             synth.reset();
         }
         snap("Panel" + String(j) + ".png");
@@ -257,6 +290,7 @@ int main() {
     ed.change(PitchDepth, -3.75f);
     ed.change(PressureCut, 2.f);
     ed.change(WheelVib, .5f);
+    ed.change(WheelPitch, 7.f);
     auto saved = bank.snapshot();
     bank.save.onClick();
     ed.timerCallback();
@@ -265,7 +299,14 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 3);
+    CHECK(int(doc["version"]) == 4);
+    doc.getDynamicObject()->setProperty("version", 3);
+    for (int i = VelocityPitch; i < Count; ++i)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto v3 = folder.getChildFile("v3.json");
+    CHECK(v3.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry legacy3;
+    CHECK(bank.read(v3, legacy3) && legacy3.data[WheelPitch] == 0 && legacy3.data[PressureCut] == 2.f);
     doc.getDynamicObject()->setProperty("version", 2);
     for (int i = PressureCut; i < Count; ++i)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));
@@ -290,6 +331,7 @@ int main() {
     CHECK(synth.identity().first == "Warm Test");
     CHECK(std::abs(ed.value(PitchDepth) + 3.75f) < .001f && ed.value(PitchSource) == 1);
     CHECK(ed.value(PressureCut) == 2 && ed.value(WheelVib) == .5f);
+    CHECK(std::abs(ed.value(WheelPitch) - 7.f) < .001f);
     ed.change(Cut, 1337);
     bank.save.onClick();
     CHECK(bank.confirm == file);

@@ -215,6 +215,7 @@ enum Param {
     PitchDepth,
     PitchSource,
     PressureCut, PressureLevel, WheelCut, WheelVib,
+    VelocityPitch, KeyPitch, PressurePitch, WheelPitch,
     Count
 };
 struct Spec {
@@ -531,7 +532,11 @@ inline constexpr Spec specs[] = {
     {"Aftertouch cutoff", -4,4,0},
     {"Aftertouch level", -1,1,0},
     {"Wheel cutoff", -4,4,0},
-    {"Wheel vibrato", 0,1,0}};
+    {"Wheel vibrato", 0,1,0},
+    {"Velocity pitch", -12,12,0},
+    {"Key pitch", -12,12,0},
+    {"Aftertouch pitch", -12,12,0},
+    {"Mod wheel pitch", -12,12,0}};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1522,6 +1527,7 @@ struct Engine {
     Effects fx;
     Voice voices[12]{};
     float ramp[OnMaster - OnA + 1]{}, rack = 1;
+    float controllerPitch = 0;
     float sr = 44100, host = 0, wheel = 0, pressure = 0, bend = 0, coeff[8]{}, lastPitch = 60;
     uint32_t seed = 45193;
     uint64_t counter = 0;
@@ -1558,7 +1564,7 @@ struct Engine {
         playing = -1;
         until = 0;
         pedal = false;
-        wheel = pressure = bend = 0;
+        controllerPitch = wheel = pressure = bend = 0;
     }
     void release(int n) {
         for (auto &v : voices)
@@ -1755,6 +1761,8 @@ struct Engine {
             arp(tempo);
         // Ramp audio switches over five milliseconds, preserving the underlying amounts.
         float stepSize = 200.f / sr;
+        // Smooth 7-bit CC1 and channel pressure without changing existing modulation routes.
+        controllerPitch += (pressure * p[PressurePitch] + wheel * p[WheelPitch] - controllerPitch) * stepSize;
         for (int i = OnA; i <= OnMaster; i++) {
             if (i == OnArp || i == OnDirect || i == OnMatrix)
                 continue;
@@ -1880,6 +1888,7 @@ struct Engine {
             // Common pitch bus, in semitones, before per-oscillator tuning.
             float pitch = v.pitch + bend * p[Bend] + v.side * p[PairTune] * .01f +
                           src[1] * (p[Vib] * .65f + pressure * p[Touch] + wheel * p[WheelVib]) + mod[1] * 12;
+            pitch += velocity * p[VelocityPitch] + position * p[KeyPitch] + controllerPitch;
             pitch += p[PitchDepth] * (p[PitchSource] ? env : src[1]);
             float base = 220 / sr * std::exp2((pitch - 69) / 12);
             // Fixed card calibration plus independent, slowly moving VCO offsets.

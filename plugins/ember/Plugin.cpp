@@ -22,6 +22,8 @@ static String labelFor(int i) {
            specs[i].name;
 }
 static String formatted(int i, float v) {
+    if (i >= VelocityPitch)
+        return (v >= .005f ? String("+") : String()) + String(std::abs(v) < .005f ? 0.f : v, 2) + " st";
     if (i == PitchDepth)
         return String(v, 2) + " st";
     if (i == Noise)
@@ -97,7 +99,8 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= PressureCut   ? 6
+        ParameterID id(idFor(i), i >= VelocityPitch ? 7
+                                 : i >= PressureCut ? 6
                                  : i >= PitchDepth  ? 5
                                  : i >= DigitalBank ? 4
                                  : i == EnvTiming   ? 3
@@ -116,7 +119,7 @@ static State::ParameterLayout layout() {
                     [](float a, float b, float x) { return std::log(x / a) / std::log(b / a); });
             if (i == Glide || i == Speed || i == Spin)
                 r.skew = .45f;
-            if (i == PitchDepth || (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
+            if (i >= VelocityPitch || i == PitchDepth || (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
                 r.skew = .44f;
                 r.symmetricSkew = true;
             }
@@ -140,6 +143,9 @@ struct Instrument : AudioProcessor {
     Engine engine;
     MidiKeyboardState keys;
     std::atomic<int> lastVelocity{0}, lastPressure{0}, lastWheel{0};
+    // GUI performance gestures are transient. The audio thread owns engine state.
+    static constexpr float idleWheel = -2.f;
+    std::atomic<float> pendingBend{idleWheel}, pendingMod{idleWheel}, lastBend{0};
     std::atomic<float> *values[Count];
     std::atomic<int> patch{0};
     std::atomic<unsigned> generation{1};
@@ -194,6 +200,8 @@ struct Instrument : AudioProcessor {
         engine.prepare(float(sr));
         keys.reset();
         lastVelocity = lastPressure = lastWheel = 0;
+        lastBend = 0;
+        pendingBend = pendingMod = idleWheel;
     }
     void releaseResources() override {}
     void reset() override { resetNotes = true; }
@@ -209,6 +217,10 @@ struct Instrument : AudioProcessor {
             engine.panic();
             engine.syncPatch();
         }
+        if (auto bend = pendingBend.exchange(idleWheel); bend != idleWheel)
+            engine.bend = bend;
+        if (auto mod = pendingMod.exchange(idleWheel); mod != idleWheel)
+            engine.wheel = mod;
         engine.host = 0;
         if (auto *play = getPlayHead())
             if (auto pos = play->getPosition()) {
@@ -246,6 +258,7 @@ struct Instrument : AudioProcessor {
             l[j] = pair[0];
             r[j] = pair[1];
         }
+        lastBend = engine.bend;
         lastPressure = roundToInt(engine.pressure * 127);
         lastWheel = roundToInt(engine.wheel * 127);
         midi.clear();
@@ -447,8 +460,83 @@ struct Skin : Hardware {
     }
 };
 #include "Presets.h"
+struct PerformanceWheel : Component {
+    const bool spring;
+    std::atomic<float> &pending;
+    float position = 0, origin = 0;
+    bool held = false;
+    PerformanceWheel(bool pitch, std::atomic<float> &target) : spring(pitch), pending(target) {
+        setName(pitch ? "Pitch bend" : "Mod wheel");
+        setMouseCursor(MouseCursor::UpDownResizeCursor);
+    }
+    void follow(float v) {
+        if (!held && position != v) {
+            position = v;
+            repaint();
+        }
+    }
+    void send(float v) {
+        pending = position = jlimit(spring ? -1.f : 0.f, 1.f, v);
+        repaint();
+    }
+    void mouseDown(const MouseEvent &) override {
+        held = true;
+        origin = position;
+    }
+    void mouseDrag(const MouseEvent &e) override {
+        send(origin - e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 240.f : 56.f));
+    }
+    void release() {
+        if (held && spring)
+            send(0);
+        held = false;
+    }
+    void mouseUp(const MouseEvent &) override { release(); }
+    void mouseDoubleClick(const MouseEvent &) override {
+        origin = 0;
+        send(0);
+    }
+    void visibilityChanged() override {
+        if (!isShowing())
+            release();
+    }
+    void paint(Graphics &g) override {
+        int cx = getWidth() / 2;
+        g.setColour(cream);
+        g.setFont(silk(11.5f));
+        g.drawText(spring ? "BEND" : "MOD", 0, 0, getWidth(), 15, Justification::centred);
+        g.setColour(Colour(0xff66625c));
+        g.fillRoundedRectangle(cx - 15, 16, 30, 59, 4);
+        g.setColour(Colour(0xff080809));
+        g.fillRoundedRectangle(cx - 15, 15, 30, 59, 4);
+        for (int y : {23, 44, 65}) {
+            g.setColour(y == 44 && spring ? copper : cream.withAlpha(.6f));
+            g.drawHorizontalLine(y, cx - 20, cx - 16);
+            g.drawHorizontalLine(y, cx + 16, cx + 20);
+        }
+        float y = 44 - (spring ? position : 2 * position - 1) * 21;
+        ColourGradient body(Colour(0xff151415), 0, 17, Colour(0xff0e0d0e), 0, 72, false);
+        body.addColour(.37, Colour(0xff585652));
+        body.addColour(.7, Colour(0xff343334));
+        g.setGradientFill(body);
+        g.fillRoundedRectangle(cx - 11, 17, 22, 55, 3);
+        for (float k = 19 + std::fmod(y, 4.f); k < 71; k += 4) {
+            g.setColour(Colour(0x99000000));
+            g.drawHorizontalLine(int(k), cx - 10, cx + 10);
+            g.setColour(Colour(0x30ffffff));
+            g.drawHorizontalLine(int(k) + 1, cx - 10, cx + 10);
+        }
+        g.setColour(Colours::black);
+        g.fillRoundedRectangle(cx - 12, y - 4, 24, 10, 2);
+        g.setColour(Colour(0xff514e48));
+        g.fillRoundedRectangle(cx - 12, y - 4, 24, 7, 2);
+        g.setColour(copper);
+        g.fillRect(float(cx - 11), y - 1, 22.f, 2.f);
+    }
+};
 struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
+    PerformanceWheel pitchWheel{true, synth.pendingBend}, modWheel{false, synth.pendingMod};
     Skin skin, blue{1}, walnut{2}, orange{3}, neutral{4};
     Skin *skins[5] = {&skin, &blue, &walnut, &orange, &neutral};
     int circuit = -1;
@@ -526,6 +614,16 @@ struct Editor : AudioProcessorEditor, private Timer {
         case Vel:
             return "Amp sensitivity attenuates softer notes. Level trim works in both directions around velocity "
                    "64.";
+        case VelocityPitch:
+            return "Velocity 64 keeps the played pitch. Harder and softer notes shift in opposite directions.";
+        case KeyPitch:
+            return "Extra pitch across the keyboard. MIDI 60 stays in tune. Full depth is reached two octaves "
+                   "away.";
+        case PressurePitch:
+            return "Channel aftertouch shifts held notes by this many semitones at full pressure.";
+        case WheelPitch:
+            return "The mod wheel shifts all notes by this many semitones at full travel. Double-click the wheel "
+                   "to reset.";
         case FilterVel:
             return "Env depth reduces the filter envelope on soft notes. Cutoff shifts the filter directly.";
         case FilterKey:
@@ -815,7 +913,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                 c.knob.setColour(Slider::rotarySliderFillColourId,
                                  (i >= Direct && i < OnA) || i >= KeyMap ? sage : copper);
                 c.sa = std::make_unique<State::SliderAttachment>(s.state, idFor(i), c.knob);
-                c.knob.setMouseDragSensitivity(i == PitchDepth ? 270 : 175);
+                c.knob.setMouseDragSensitivity(i >= VelocityPitch || i == PitchDepth ? 270 : 175);
                 c.knob.setDoubleClickReturnValue(true, preset(9)[i]);
             }
             if (c.ca || c.sa) {
@@ -858,6 +956,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                     c.knob.onValueChange = reset;
             }
         }
+        addAndMakeVisible(pitchWheel);
+        addAndMakeVisible(modWheel);
         addAndMakeVisible(keyboard);
         keyboard.setLowestVisibleKey(36);
         keyboard.setKeyWidth(24);
@@ -871,10 +971,15 @@ struct Editor : AudioProcessorEditor, private Timer {
         startTimerHz(12);
     }
     ~Editor() override {
+        pitchWheel.release();
         stopTimer();
         setLookAndFeel(nullptr);
     }
     void timerCallback() override {
+        if (synth.pendingBend.load() == Instrument::idleWheel)
+            pitchWheel.follow(synth.lastBend.load());
+        if (synth.pendingMod.load() == Instrument::idleWheel)
+            modWheel.follow(synth.lastWheel.load() / 127.f);
         if (page == expressionPage) {
             int hovered = moving;
             if (hovered < 0)
@@ -1095,7 +1200,9 @@ struct Editor : AudioProcessorEditor, private Timer {
         advanced.setColour(ComboBox::textColourId, advanced.getSelectedId() ? copper : cream);
         browser.setBounds(21, 113, 1058, 480);
         browser.setVisible(page == 10);
-        keyboard.setBounds(21, 627, 1058, 76);
+        pitchWheel.setBounds(24, 627, 46, 76);
+        modWheel.setBounds(70, 627, 46, 76);
+        keyboard.setBounds(121, 627, 958, 76);
         fxChoice = int(value(EchoEngine) + 2 * value(VerbEngine));
         shownBank = bankIndex();
         shownMix = mixerIndex();
@@ -1320,10 +1427,12 @@ struct Editor : AudioProcessorEditor, private Timer {
                 int first = j ? KeyMap : VelocityMap;
                 box(x, 113, 525, 143, j ? "KEY POSITION" : "NOTE VELOCITY");
                 const char *targets[] = {"Level trim", "Cutoff", "Resonance", "Drive", "Pulse width", "Pan"};
+                int width = f == 2 ? 65 : 74;
+                put(j ? KeyPitch : VelocityPitch, x + 3, 157, width, 96, "Pitch");
                 for (int k = 0; k < 6; ++k)
-                    put(first + k, x + 5 + (f == 2 ? 74 : 86) * k, 157, f == 2 ? 74 : 86, 96, targets[k]);
+                    put(first + k, x + 3 + width * (k + 1), 157, width, 96, targets[k]);
                 if (f == 2 && !j)
-                    put(PVel, x + 449, 157, 73, 96, "P cutoff", OnFilter);
+                    put(PVel, x + 458, 157, 65, 96, "P cutoff", OnFilter);
                 for (int env = 0; env < 2; ++env) {
                     int y = 263 + 106 * env;
                     box(x, y, 525, 99, env ? "FILTER ENV" : "AMP ENV");
@@ -1345,14 +1454,16 @@ struct Editor : AudioProcessorEditor, private Timer {
             }
             box(21, 475, 525, 118, "AFTERTOUCH");
             box(554, 475, 525, 118, "MOD WHEEL  /  BEND");
-            put(Touch, 205, 486, 84, 100, "Vibrato");
-            put(PressureCut, 289, 486, 84, 100, "Cutoff");
-            put(PressureLevel, 373, 486, 84, 100, "Amp level");
-            put(Vib, 457, 486, 84, 100, "Base vib");
-            put(WheelVib, 738, 486, 84, 100, "Vibrato");
-            put(WheelCut, 822, 486, 84, 100, "Cutoff");
-            put(AddDepth, 906, 486, 84, 100, "Env + wheel");
-            put(Bend, 990, 486, 84, 100, "Bend range");
+            put(PressurePitch, 195, 486, 69, 100, "Pitch");
+            put(Touch, 264, 486, 69, 100, "Vibrato");
+            put(PressureCut, 333, 486, 69, 100, "Cutoff");
+            put(PressureLevel, 402, 486, 69, 100, "Amp level");
+            put(Vib, 471, 486, 69, 100, "Base vib");
+            put(WheelPitch, 728, 486, 69, 100, "Pitch");
+            put(WheelVib, 797, 486, 69, 100, "Vibrato");
+            put(WheelCut, 866, 486, 69, 100, "Cutoff");
+            put(AddDepth, 935, 486, 69, 100, "Env + wheel");
+            put(Bend, 1004, 486, 69, 100, "Bend range");
             routes[0].setBounds(183, 134, 154, 21);
             routes[1].setBounds(34, 539, 167, 22);
             routes[2].setBounds(567, 539, 167, 22);

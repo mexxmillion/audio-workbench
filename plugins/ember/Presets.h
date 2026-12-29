@@ -120,7 +120,7 @@ struct PresetBrowser : Component, ListBoxModel {
             return false;
         auto doc = JSON::parse(f.loadFileAsString());
         if (!doc.isObject() || !doc["name"].isString() || !doc["category"].isString() || !doc["version"].isInt() ||
-            doc["format"].toString() != "EmberPreset" || (int(doc["version"]) < 1 || int(doc["version"]) > 3))
+            doc["format"].toString() != "EmberPreset" || (int(doc["version"]) < 1 || int(doc["version"]) > 4))
             return false;
         SoundEntry item;
         item.file = f;
@@ -132,7 +132,8 @@ struct PresetBrowser : Component, ListBoxModel {
         if (!values.isObject())
             return false;
         for (int i = 0; i < Count; i++) {
-            if ((i >= PitchDepth && int(doc["version"]) == 1) || (i>=PressureCut && int(doc["version"])<3)) {
+            if ((i >= PitchDepth && int(doc["version"]) == 1) || (i>=PressureCut && int(doc["version"])<3)
+                || (i >= VelocityPitch && int(doc["version"]) < 4)) {
                 item.data[i] = specs[i].init;
                 continue;
             }
@@ -208,7 +209,7 @@ struct PresetBrowser : Component, ListBoxModel {
             f = root.getNonexistentChildFile(File::createLegalFileName(name), ".ember", true);
         var doc(new DynamicObject()), values(new DynamicObject());
         doc.getDynamicObject()->setProperty("format", "EmberPreset");
-        doc.getDynamicObject()->setProperty("version", 3);
+        doc.getDynamicObject()->setProperty("version", 4);
         doc.getDynamicObject()->setProperty("name", name);
         doc.getDynamicObject()->setProperty("category", category);
         for (int i = 0; i < Count; i++)

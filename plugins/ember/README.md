@@ -1,4 +1,4 @@
-# Ember 1.10.1
+# Ember 1.11.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
@@ -6,7 +6,11 @@ A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and
 
 Six panel keys open Sound, Expression, Analog, Arp & LFO, Effects and Presets. The Advanced menu holds Voice details, Signal & HPF, Modulation, Matrix and Space FX.
 
-**Expression** groups the mappings by source. Note Velocity is on the left and Key Position is on the right. Each has six destinations and independent Attack, Decay, Sustain and Release depths for both the amp and filter. Hover over a knob for a description. Sound sets the base envelope. Expression adjusts how each note changes it.
+Drag **Bend** or **Mod** vertically beside the on-screen keyboard. Bend returns to center when released. Mod holds its value until moved or double-clicked to zero. Hold Shift for fine control. Both wheels follow incoming MIDI and control Ember internally. Their positions are temporary.
+
+On **Expression**, the first dial in each source group controls pitch from −12 to +12 semitones. Velocity 64 and MIDI note 60 are neutral. Key Position reaches full depth at ±24 keys. Aftertouch and the mod wheel apply the selected pitch shift at full travel. These amounts add to normal pitch bend. Try +2 st on Mod Wheel → Pitch and hold a note while dragging Mod. The separate Bend Range sets the pitch bend wheel travel.
+
+**Expression** groups the mappings by source. Note Velocity is on the left and Key Position is on the right. Each has seven destinations and independent Attack, Decay, Sustain and Release depths for both the amp and filter. Hover over a knob for a description. Sound sets the base envelope. Expression adjusts how each note changes it.
 
 - For harder notes that stay louder and brighter, try velocity → Amp Env Sustain at +25% and Cutoff at +20%. Positive Release extends the tail after you let go. Leave headroom in the base sustain.
 - Amp Sensitivity reduces level on soft strikes. Level Trim is bipolar around velocity 64. Env Depth scales the filter envelope with velocity. Env Speed makes the filter envelope faster on higher keys. J and P controls appear with the corresponding modules.
@@ -23,7 +27,7 @@ On Sound, use Pitch mod below the AMP graph or open Advanced → Voice details f
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
-Version 1.8 patches and sessions load with zero pitch depth. Ember 1.10 reads preset formats 1 and 2 with the four new controller depths at zero. New .ember files use format 3 and need Ember 1.10 or later.
+Version 1.8 patches and sessions load with zero pitch depth. Ember 1.11 reads preset formats 1–3 with the four expression pitch amounts at zero. New .ember files use format 4 and need Ember 1.11 or later.
 
 ## Presets
 
