@@ -14,6 +14,7 @@ Personal archive of macOS plugins, Max for Live devices and Ableton controller s
 | [Ember](plugins/ember) | Synthesizer and standalone Mac app |
 | [Aurora Chords](plugins/aurora-chords) | MIDI chord performance |
 | [Prism Chords](plugins/prism-chords) | Chord editor and MIDI tools |
+| [Prism Voices](ableton/midi-tools/PrismVoices) | Inline Clip View MIDI Generator for extended chords and voicing |
 | [Volt Arp](ableton/max-for-live/VoltArp) | MIDI arpeggiator with step repeats, octave jumps and legato slides |
 | [Prism Steps](ableton/max-for-live/PrismSteps) | Original and version 4 Max MIDI sequencers |
 | [Launchkey Mini MK4](ableton/remote-scripts) | Aligned, OLED, Quantize and Shortcuts variants |
