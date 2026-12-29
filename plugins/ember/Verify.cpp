@@ -193,6 +193,62 @@ int main() {
         PNGImageFormat().writeImageToStream(image, output);
     };
     {
+        ed.use(9);
+        for (int id : {OnL1, OnL2, LReset1, LReset2})
+            ed.change(id, 1);
+        ed.change(Reset3, 0);
+        ed.change(Type2, 3);
+        ed.change(Clock1, 3);
+        ed.change(Wave3, 5);
+        ed.tabs[2].onClick();
+        auto &feed = ed.scopeFeed;
+        auto checkMovement = [&]() {
+            for (int j = 0; j < 3; ++j) {
+                unsigned mask = 255u << (8 * j);
+                if (!std::any_of(feed.trace.begin(), feed.trace.end(),
+                                 [&](unsigned x) { return (x & mask) != (feed.trace.front() & mask); }))
+                    return false;
+            }
+            return std::all_of(feed.trace.begin(), feed.trace.end(), [](unsigned x) { return !(x >> 24); });
+        };
+        feed.update(1000);
+        CHECK(checkMovement());
+        auto before = feed.trace;
+        feed.update(1100);
+        CHECK(feed.trace != before);
+        synth.prepareToPlay(48000, 512);
+        AudioBuffer<float> block(2, 512);
+        MidiBuffer empty;
+        for (int i = 0; i < 60; ++i) {
+            synth.processBlock(block, empty);
+            CHECK(block.getMagnitude(0, 512) == 0);
+        }
+        ed.lfoDisplay.timerCallback();
+        for (auto &scope : ed.scopes)
+            scope.timerCallback();
+        CHECK(checkMovement());
+        CHECK(ed.scopes[0].trace == ed.lfoDisplay.trace);
+        snap("FreeRunning.png");
+        before = feed.trace;
+        feed.update(feed.updated + 130);
+        CHECK(feed.trace != before && checkMovement());
+        ed.change(LReset1, 2);
+        ed.change(LReset2, 0);
+        ed.change(Retrig, 1);
+        ed.change(Reset3, 1);
+        feed.update(feed.updated + 600);
+        CHECK(feed.trace.back() == 0);
+        ed.change(Retrig, 0);
+        feed.update(feed.updated + 600);
+        CHECK((feed.trace.back() & 0xff00u) && !(feed.trace.back() & 0xffff00ffu));
+        ed.change(OnL2, 0);
+        feed.update(feed.updated + 600);
+        CHECK(feed.trace.back() == 0);
+        synth.reset();
+        ed.tabs[0].onClick();
+    }
+    ed.use(12);
+    {
         AudioBuffer<float> output(2, 512);
         MidiBuffer notes;
         for (int note : {48, 55, 62, 67})

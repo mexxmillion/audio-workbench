@@ -1,4 +1,4 @@
-# Ember 1.18.0
+# Ember 1.18.1
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
@@ -45,7 +45,7 @@ The eleven panel keys open Sound, Voice, Signal, Analog, Expression, Arp & LFO, 
 
 ### LFO mix and voice controls
 
-The two LFO OUT traces show the last half second of modulation from the newest held voice or its release tail. The lights brighten as the values rise. Each trace includes delay, steps and smoothing before destination depths and the crossfade. Disabled LFOs and idle voices leave a dark display. Very fast modulation may appear slower due to the display refresh rate.
+The two LFO OUT traces show the last half second of modulation from the newest held voice or its release tail. The lights brighten as the values rise. Each trace includes delay, steps and smoothing before destination depths and the crossfade. Free LFOs continue to animate between notes. Global follows LFO Reset on Voice. On Key, Random and ENV 3 fade from the display after the voice finishes. Disabled LFOs stay dark. While the host suspends audio, the editor previews the free clocks using the last available tempo. The live voice takes over again when you play, so its random values and phase may differ from the preview. Very fast modulation may appear slower due to the display refresh rate.
 
 1. Hold a note. Set the filter cutoff near 800 Hz. Choose LFO 2 under Cutoff in the lower strip and turn its depth to +1.5 octaves. Try Triangle at 0.5 Hz.
 2. Choose Mix under Cutoff and set LFO 1 to a different rate. Turn LFO Mix to blend the two. The readout gives the LFO 1 and LFO 2 shares. Dragging the blend enables both sources. A single enabled LFO plays at full depth through the direct Mix selection.

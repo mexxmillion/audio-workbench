@@ -594,9 +594,9 @@ struct PerformanceWheel : Component {
 struct Editor : AudioProcessorEditor, private Timer {
     Instrument &synth;
     StereoDisplay stereo{synth.outputPeaks};
-    LfoDisplay lfoDisplay{synth.lfoHistory};
-    LfoDisplay scopes[4]{
-        {synth.lfoHistory, 0}, {synth.lfoHistory, 1}, {synth.lfoHistory, 2}, {synth.lfoHistory, 3}};
+    ScopeFeed scopeFeed{synth.lfoHistory, synth.values};
+    LfoDisplay lfoDisplay{scopeFeed};
+    LfoDisplay scopes[4]{{scopeFeed, 0}, {scopeFeed, 1}, {scopeFeed, 2}, {scopeFeed, 3}};
     int pitchSlot = 0;
     bool extraPitch = false, chaos3 = false;
     struct BeatKey : TextButton {

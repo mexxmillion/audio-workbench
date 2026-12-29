@@ -77,12 +77,53 @@ struct StereoDisplay : Component, private Timer {
     }
 };
 
-// The audio thread publishes a pair of signed control values at 180 Hz.
-// Spare history keeps the writer away from the visible half-second window.
+// The idle trace is independent of the random stream used by sounding voices.
+// One instance follows audio time, another follows UI time if a host sleeps the instrument.
+struct FreeTrace {
+    Chaos noise[3];
+    float lag[2]{};
+    static unsigned pack(float x, int j) {
+        return unsigned(128 + roundToInt(127 * jlimit(-1.f, 1.f, x))) << (8 * j);
+    }
+    template <class Read> unsigned sample(Read get, double seconds, double cycle3, float host) {
+        float bpm = get(Sync) && host > 0 ? jlimit(40.f, 400.f, host) : get(Tempo);
+        unsigned frame = 0;
+        for (int j = 0; j < 3; ++j) {
+            bool third = j == 2;
+            int reset = third ? int(get(Reset3)) : int(get(LReset1 + j));
+            if (third ? reset != 0 : (!get(OnL1 + j) || reset >= 2 || (reset == 0 && get(Retrig))))
+                continue;
+            float hz = cycleRate(int(get(third ? Clock3 : Clock1 + j)), get(third ? Rate3 : L1 + 2 * j), bpm);
+            double t = (third ? cycle3 : seconds * hz) + get(third ? Phase3 : LPhase1 + j);
+            auto cycle = uint32_t(t);
+            float x = float(t - cycle);
+            int shape = int(get(third ? Wave3 : Shape1 + 2 * j)), type = third ? 0 : int(get(Type1 + j));
+            float y = modulationWave(shape, x, Chaos::knot(cycle + 317u * (j + 1)));
+            if (type == 3 || shape == 5)
+                y = noise[j].tick(cycle, x, j, get(Detail1 + j), get(Smooth1 + j), hz / 180.f);
+            if (type == 1) {
+                float steps = get(LSteps1 + j);
+                y = std::round(y * steps) / steps;
+            }
+            if (type == 2) {
+                float k = 1 - std::exp(-1.f / (180 * get(LSlew1 + j)));
+                lag[j] += k * (y - lag[j]);
+                y = lag[j];
+            }
+            frame |= pack(y, j);
+        }
+        return frame;
+    }
+};
+
+// Four signed values packed into one lock-free frame at 180 Hz.
 struct LfoHistory {
     static constexpr unsigned capacity = 256, window = 90;
     std::atomic<unsigned> frames[capacity]{}, head{0};
     double clock = 0;
+    FreeTrace idle;
+    std::atomic<double> seconds{0}, cycle3{0};
+    std::atomic<float> host{0};
     void capture(const Engine &e) noexcept {
         clock += 180;
         if (clock < e.sr)
@@ -92,46 +133,93 @@ struct LfoHistory {
         for (const auto &v : e.voices)
             if ((v.on || v.amp.y) && (!voice || (v.on != voice->on ? v.on : v.age > voice->age)))
                 voice = &v;
-        unsigned frame = 0;
-        if (voice)
+        double now = double(e.clockSamples) / e.sr;
+        double third = double(e.freeCycle3) + e.freePhase3;
+        seconds.store(now, std::memory_order_relaxed);
+        cycle3.store(third, std::memory_order_relaxed);
+        host.store(e.host, std::memory_order_relaxed);
+        unsigned frame = idle.sample([&](int id) { return e.p[id]; }, now, third, e.host);
+        if (voice) {
+            frame = 0;
             for (int j = 0; j < 4; ++j)
                 if (j >= 2 || e.p[OnL1 + j] > 0)
-                    frame |= unsigned(128 + roundToInt(127 * jlimit(-1.f, 1.f, voice->monitor[j]))) << (8 * j);
+                    frame |= FreeTrace::pack(voice->monitor[j], j);
+        }
         unsigned n = head.load(std::memory_order_relaxed);
         frames[n % capacity].store(frame, std::memory_order_relaxed);
         head.store(n + 1, std::memory_order_release);
     }
 };
 
-struct LfoDisplay : Component, private Timer {
+// Shared by the strip and the large panel. Never write into the audio ring from a timer.
+struct ScopeFeed {
     LfoHistory &history;
+    std::atomic<float> **params;
+    FreeTrace preview;
+    unsigned last = 0, revision = 0;
+    bool standby = false;
+    double updated = 0, cycle3 = 0, seconds = 0;
+    std::array<unsigned, LfoHistory::window> trace{};
+    void update(double now) {
+        auto n = history.head.load(std::memory_order_acquire);
+        if (n != last) {
+            last = n;
+            standby = false;
+            updated = now;
+            cycle3 = history.cycle3.load(std::memory_order_relaxed);
+            seconds = history.seconds.load(std::memory_order_relaxed);
+            for (unsigned i = 0; i < trace.size(); ++i)
+                trace[i] = history.frames[(n - LfoHistory::window + i) % LfoHistory::capacity].load(
+                    std::memory_order_relaxed);
+            ++revision;
+            return;
+        }
+        // Allow ordinary block jitter. With no audio callbacks keep only free clocks moving.
+        if (last && !standby && now - updated < 95)
+            return;
+        standby = true;
+        if (!updated)
+            updated = now - 500;
+        const double interval = 1000. / 180;
+        int count = int(std::min(double(trace.size()), (now - updated) / interval));
+        if (count < 1)
+            return;
+        std::move(trace.begin() + count, trace.end(), trace.begin());
+        auto read = [this](int i) { return params[i]->load(std::memory_order_relaxed); };
+        float host = history.host.load(std::memory_order_relaxed);
+        float bpm = read(Sync) && host > 0 ? jlimit(40.f, 400.f, host) : read(Tempo);
+        double step = cycleRate(int(read(Clock3)), read(Rate3), bpm) / 180.;
+        for (size_t i = trace.size() - count; i < trace.size(); ++i) {
+            seconds += 1. / 180;
+            cycle3 += step;
+            trace[i] = preview.sample(read, seconds, cycle3, host);
+        }
+        updated = count == int(trace.size()) ? now : updated + count * interval;
+        ++revision;
+    }
+};
+
+struct LfoDisplay : Component, private Timer {
+    ScopeFeed &feed;
     unsigned last = 0;
     std::array<unsigned, LfoHistory::window> trace{};
-    int missed = 0;
     int channel;
-    LfoDisplay(LfoHistory &h, int index = -1) : history(h), channel(index) {
+    LfoDisplay(ScopeFeed &source, int index = -1) : feed(source), channel(index) {
         setInterceptsMouseClicks(false, false);
         startTimerHz(30);
     }
     void timerCallback() override {
-        if (!isVisible()) return;
-        unsigned n = history.head.load(std::memory_order_acquire);
-        if (n == last) {
-            if (missed < 8 && ++missed == 8) {
-                trace.fill(0);
-                repaint();
-            }
+        if (!isVisible())
             return;
-        }
-        missed = 0;
-        last = n;
+        feed.update(juce::Time::getMillisecondCounterHiRes());
+        if (last == feed.revision)
+            return;
+        last = feed.revision;
+        unsigned mask = channel < 0 ? 0xffffu : 255u << (channel * 8);
         bool changed = false;
-        for (unsigned i = 0; i < trace.size(); ++i) {
-            unsigned next = history.frames[(n - LfoHistory::window + i) % LfoHistory::capacity].load(
-                std::memory_order_relaxed);
-            changed |= trace[i] != next;
-            trace[i] = next;
-        }
+        for (size_t i = 0; i < trace.size(); ++i)
+            changed |= ((trace[i] ^ feed.trace[i]) & mask) != 0;
+        trace = feed.trace;
         if (changed)
             repaint();
     }
@@ -154,7 +242,8 @@ struct LfoDisplay : Component, private Timer {
                 int raw = (trace[i] >> (8 * (channel < 0 ? j : channel))) & 255;
                 float value = raw ? (raw - 128) / 127.f : 0.f;
                 float x = 4 + i * (getWidth() - 18.f) / (trace.size() - 1);
-                if (channel == 3) value = 2 * value - 1;
+                if (channel == 3)
+                    value = 2 * value - 1;
                 float v = y + h * .5f - (h * .5f - 4.5f) * value;
                 if (raw) {
                     if (pen)
