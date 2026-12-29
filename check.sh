@@ -5,4 +5,5 @@ for project in soundings soundings-ii stillroom; do
  (cd "plugins/$project" && node controls.js)
 done
 (cd ableton/max-for-live/PrismSteps && node test.js && node test4.js)
+(cd ableton/max-for-live/VoltArp && node test.js)
 python3 -m compileall -q ableton plugins
