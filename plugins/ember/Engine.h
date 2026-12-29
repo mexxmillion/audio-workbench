@@ -222,6 +222,9 @@ enum Param {
     PitchEnv, PitchAttack, PitchDecay, PitchCurve,
     AuxSustain, AuxRelease, PitchCRoute, Rate3, Wave3, Clock3, Phase3, Fade3, Reset3,
     AuxDirect, ThirdDirect = AuxDirect + 8, EndDirect = ThirdDirect + 7,
+    ChorusModel, ChorusTone,
+    ChorusSync, PhaserSync, EchoSync, PreSync, WowSync, TideModSync, MoonModSync,
+    Detail1, Detail2, Detail3, Smooth1, Smooth2, Smooth3, WowRate,
     Count
 };
 struct Spec {
@@ -241,6 +244,17 @@ struct Spec {
 #define DIRECT                                                                                                    \
     {"Pitch A", -12, 12, 0}, {"Pitch B", -12, 12, 0}, {"Pitch C", -12, 12, 0}, {"Width", -1, 1, 0},               \
         {"Cutoff", -6, 6, 0}, {"Resonance", -1, 1, 0}, {"Sub", -1, 1, 0}, {"Noise", -1, 1, 0}
+// Old LFO clock indices stay stable. Durations are in quarter notes.
+constexpr float cycleBeats[] = {1,.25f,.5f,1,4,8,.125f,1.f/3,.75f,2.f/3,1.5f,2,3,16,32};
+constexpr const char *clockOptions = "Hz|1/16|1/8|1/4|1 bar|2 bars|1/32|1/8 T|1/8 D|1/4 T|1/4 D|1/2|1/2 D|4 bars|8 bars";
+constexpr float timeBeats[] = {0,.25f,.5f,.75f,1,2,.125f,1.f/3,2.f/3,1.5f};
+constexpr const char *timeOptions = "Free|1/16|1/8|1/8 D|1/4|1/2|1/32|1/8 T|1/4 T|1/4 D";
+inline float cycleRate(int division, float hz, float bpm) {
+    return division ? bpm / (60 * cycleBeats[division]) : hz;
+}
+inline float beatTime(int division, float seconds, float bpm) {
+    return division ? timeBeats[division] * 60 / bpm : seconds;
+}
 inline constexpr Spec specs[] = {
     {"Wave A", 0, 9, 0, SHAPES},
     {"Wave B", 0, 9, 0, SHAPES},
@@ -313,7 +327,7 @@ inline constexpr Spec specs[] = {
     {"Delay", 0, 1, 0},
     {"Time", .01, 1.9, .375},
     {"Repeats", 0, .91, .36},
-    {"Delay sync", 0, 5, 3, "Seconds|1/16|1/8|1/8 D|1/4|1/2"},
+    {"Delay sync", 0, 9, 3, timeOptions},
     {"Echo", 0, 1, .1},
     {"Tape time", .04, 1.5, .31},
     {"Regen", 0, .91, .44},
@@ -350,12 +364,12 @@ inline constexpr Spec specs[] = {
     {"Filter env", 0, 2, 0, "D RC|J Digital|P Curve"},
     {"Tolerance", 0, 1, .32},
     {"Tracking", 0, 3, 0, "Variable|1/3|2/3|Full"},
-    {"LFO 1 type", 0, 2, 0, "Analog|Stepped|Lag"},
-    {"LFO 2 type", 0, 2, 0, "Analog|Stepped|Lag"},
+    {"LFO 1 type", 0, 3, 0, "Analog|Stepped|Lag|Chaos"},
+    {"LFO 2 type", 0, 3, 0, "Analog|Stepped|Lag|Chaos"},
     {"LFO 1 fade", 0, 5, 0},
     {"LFO 2 fade", 0, 5, 0},
-    {"LFO 1 clock", 0, 5, 0, "Hz|1/16|1/8|1/4|1 bar|2 bars"},
-    {"LFO 2 clock", 0, 5, 0, "Hz|1/16|1/8|1/4|1 bar|2 bars"},
+    {"LFO 1 clock", 0, 14, 0, clockOptions},
+    {"LFO 2 clock", 0, 14, 0, clockOptions},
     {"LFO blend", 0, 1, .5},
     {"Env blend", 0, 1, .5},
     DIRECT,
@@ -572,12 +586,21 @@ inline constexpr Spec specs[] = {
     {"Env 3 release",0,5000,100},
     {"Pitch 3 source",0,6,0,"Mix|LFO 1|LFO 2|Env 1|Env 2|Env 3|LFO 3"},
     {"LFO 3 rate",.025,30,2,nullptr,true},
-    {"LFO 3 wave",0,4,0,"Sine|Triangle|Ramp|Square|S & H"},
-    {"LFO 3 clock",0,5,0,"Hz|1/16|1/8|1/4|1 bar|2 bars"},
+    {"LFO 3 wave",0,5,0,"Sine|Triangle|Ramp|Square|S & H|Chaos"},
+    {"LFO 3 clock",0,14,0,clockOptions},
     {"LFO 3 phase",0,1,0},
     {"LFO 3 fade",0,5,0},
     {"LFO 3 reset",0,1,1,"Free|On key"},
-    DIRECT, DIRECT};
+    DIRECT, DIRECT,
+    {"Chorus circuit", 0, 4, 0, "Original|J I|J II|I+II|CE"},
+    {"J chorus tone", 0, 1, .6f},
+    {"Chorus sync",0,14,0,clockOptions}, {"Phaser sync",0,14,0,clockOptions},
+    {"Tape sync",0,9,0,timeOptions}, {"Pre-delay sync",0,9,0,timeOptions},
+    {"Wow sync",0,14,0,clockOptions}, {"Tide modulation sync",0,14,0,clockOptions},
+    {"Moon modulation sync",0,14,0,clockOptions},
+    {"Chaos 1 detail",0,1,.45f}, {"Chaos 2 detail",0,1,.45f}, {"Chaos 3 detail",0,1,.45f},
+    {"Chaos 1 smoothing",0,1,.25f}, {"Chaos 2 smoothing",0,1,.25f}, {"Chaos 3 smoothing",0,1,.25f},
+    {"Tape wow rate",.05,6,.49f,nullptr,true}};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1434,11 +1457,44 @@ inline float modulationWave(int shape, float x, float held) {
 }
 
 inline float thirdRate(const Patch &p, float tempo) {
-    constexpr float beats[] = {1, .25, .5, 1, 4, 8};
-    return p[Clock3] ? tempo / (60 * beats[int(p[Clock3])]) : p[Rate3];
+    return cycleRate(int(p[Clock3]),p[Rate3],tempo);
 }
+
+// Smooth value noise. Octaves share the same beat grid, with independent knots.
+// Integer cycle counters avoid losing fractional phase during long notes.
+struct Chaos {
+    uint32_t cycle = 0;
+    float filtered = 0;
+    bool fresh = true;
+    static float knot(uint32_t x) {
+        x ^= x >> 16;
+        x *= 0x7feb352du;
+        x ^= x >> 15;
+        x *= 0x846ca68bu;
+        x ^= x >> 16;
+        return float(x >> 8) / 8388608.f - 1;
+    }
+    static float noise(uint32_t index,float u,uint32_t seed) {
+        uint32_t i=index+seed;
+        float a=knot(i), b=knot(i+1);
+        return a+(b-a)*(u*u*(3-2*u));
+    }
+    float tick(uint32_t n,float phase,int j,float detail,float smooth,float step) {
+        uint32_t seed=0x9e3779b9u*(j+1);
+        float slow=noise(n,phase,seed);
+        float fine=noise(3*n+uint32_t(phase*3),wrap(phase*3),seed+777);
+        float fast=noise(7*n+uint32_t(phase*7),wrap(phase*7),seed+1511);
+        float target=slow+detail*(.42f*(fine-slow)+.24f*(fast-slow));
+        // Smoothing is measured as a fraction of the current beat or free cycle.
+        float k=step/(step+.26f*smooth*smooth);
+        filtered=fresh ? target : filtered+k*(target-filtered);
+        fresh=false;
+        return filtered;
+    }
+};
 struct Voice {
     AuxEnvelope aux;
+    Chaos chaos[3];
     float phase3 = 0, hold3 = 0;
     // Separate S&H sequence keeps the noise and oscillator calibration streams intact.
     uint32_t random3 = 1;
@@ -1568,6 +1624,7 @@ struct Engine {
             if (!legato) {
                 v.aux.trigger();
                 v.phase3 = wrap(p[Phase3]);
+                v.chaos[2] = {};
                 v.random3 = uint32_t(v.age) * 2654435761u;
                 v.sampleThird();
                 v.amp.trigger();
@@ -1576,13 +1633,17 @@ struct Engine {
 
             for (int j = 0; j < 2; j++) {
                 int reset = p[LReset1 + j];
-                float cycles[] = {1, .25, .5, 1, 4, 8};
+
                 int sync = p[Clock1 + j];
-                float rate = sync ? (p[Sync] && host > 0 ? host : p[Tempo]) / (60 * cycles[sync]) : p[L1 + 2 * j];
+                float rate = sync ? (p[Sync] && host > 0 ? host : p[Tempo]) / (60 * cycleBeats[sync]) : p[L1 + 2 * j];
                 float start = reset == 3                                ? .5f + .499f * rnd()
                               : reset == 2 || (reset == 0 && p[Retrig]) ? 0
                                                                         : wrap(float(clockSamples / sr) * rate);
                 v.lfo[j] = wrap(start + p[LPhase1 + j]);
+                v.chaos[j] = {};
+                if (reset == 3) v.chaos[j].cycle = uint32_t(v.age)*11939u;
+                else if (reset == 1 || (!reset && !p[Retrig]))
+                    v.chaos[j].cycle = uint32_t(double(clockSamples) * rate / sr + p[LPhase1+j]);
                 if (reset >= 2)
                     v.slew[j] = 0;
                 v.hold[j] = rnd();
@@ -1638,7 +1699,7 @@ struct Engine {
     }
     uint64_t clockSamples = 0;
     float freePhase3 = 0;
-    uint32_t freeSeed3 = 1;
+    uint32_t freeSeed3 = 1, freeCycle3 = 0;
     int voiceModeKey() const {
         return int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode])
                + 64 * int(p[Mode]) * int(p[NotePriority]);
@@ -1758,9 +1819,11 @@ struct Engine {
         float tempo = p[Sync] && host > 0 ? clamp(host, 40.f, 400.f) : p[Tempo];
         const float step3 = thirdRate(p, tempo) / sr;
         const float global3 = freePhase3;
+        const uint32_t globalCycle = freeCycle3;
         freePhase3 += step3;
         if (freePhase3 >= 1) {
             freePhase3 -= 1;
+            ++freeCycle3;
             freeSeed3 = freeSeed3 * 1664525u + 1013904223u;
         }
         if (p[Arp])
@@ -1808,6 +1871,11 @@ struct Engine {
                 float x = v.lfo[j];
                 src[j + 1] = modulationWave(int(p[Shape1 + 2 * j]), x, v.hold[j]);
                 float &cv = src[j + 1];
+                if (p[Type1+j] == 3) {
+                    auto &chaos=v.chaos[j];
+                    cv=chaos.tick(chaos.cycle,x,j,p[Detail1+j],p[Smooth1+j],
+                        cycleRate(int(p[Clock1+j]),p[L1+2*j],tempo)/sr);
+                }
                 if (p[Type1 + j] == 1)
                     cv = std::round(cv * p[LSteps1 + j]) / p[LSteps1 + j];
                 if (p[Type1 + j] == 2) {
@@ -1828,11 +1896,16 @@ struct Engine {
             const float env3 = src[12] = v.monitor[3] = v.aux.tick(p, sr);
             const float phase = p[Reset3] ? wrap(v.phase3) : wrap(global3 + p[Phase3]);
             const float held = p[Reset3] ? v.hold3 : float(freeSeed3 >> 8) / 8388608.f - 1;
-            src[13] = v.monitor[2] = modulationWave(int(p[Wave3]), phase, held) *
+            const float third = p[Wave3] == 5
+                ? v.chaos[2].tick(p[Reset3] ? v.chaos[2].cycle : globalCycle + uint32_t(global3+p[Phase3]),
+                    phase,2,p[Detail3],p[Smooth3],step3)
+                : modulationWave(int(p[Wave3]), phase, held);
+            src[13] = v.monitor[2] = third *
                 std::min(1.f, v.ms / (.000001f + p[Fade3]));
             v.phase3 += step3;
             if (v.phase3 >= 1) {
                 v.phase3 -= 1;
+                ++v.chaos[2].cycle;
                 v.sampleThird();
             }
             const float sources[] = {!p[OnL2] ? src[1] : !p[OnL1] ? src[2] : src[10],
@@ -1858,15 +1931,16 @@ struct Engine {
                     mod[int(p[j + 1])] += src[int(p[j])] * p[j + 2];
             for (int j = 0; j < 2; j++) {
                 float &x = v.lfo[j];
-                float divisions[] = {1, .25, .5, 1, 4, 8};
+
                 int mode = p[Clock1 + j];
                 float wobble = !p[Type1 + j] && p[LWander1 + j]
                                    ? 1 + .18f * p[LWander1 + j] * std::sin(float(tau) * (v.slow + j * .37f))
                                    : 1.f;
-                x += wobble * (mode ? tempo / (60 * divisions[mode]) : p[L1 + 2 * j]) *
+                x += wobble * (mode ? tempo / (60 * cycleBeats[mode]) : p[L1 + 2 * j]) *
                      (j ? 1.f : std::exp2(clamp(mod[9] * 3, -5.f, 5.f))) / sr;
                 if (x >= 1) {
                     x -= 1;
+                    ++v.chaos[j].cycle;
                     v.hold[j] = rnd();
                 }
             }

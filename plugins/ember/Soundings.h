@@ -126,7 +126,7 @@ template <bool VERB> struct Processor {
         sa = sinf(p[20] * .007854f);
         swell = p[23] > 0 ? 1 - expf(-4000 / (sr * p[23])) : 1;
     }
-    void tick(float *data, double bpm) {
+    void tick(float *data, double bpm, int modSync = 0) {
         int mode = p[10], color = p[11], gm = p[13];
         float time = p[1];
 
@@ -157,7 +157,7 @@ template <bool VERB> struct Processor {
             rise = 0;
         env = max(env * rel, input);
         rise = min(1.f, rise + 1000.f / (sr * max(1.f, a[23])));
-        phase += 6.283185f * a[21] / sr;
+        phase += 6.283185f * cycleRate(modSync,a[21],float(bpm)) / sr;
         if (phase > 6.283185f)
             phase -= 6.283185f;
         auto filter = [&](float u, int c) {

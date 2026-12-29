@@ -242,6 +242,9 @@ int main() {
             group.key(savedIndex).onClick();
         }
         for (int id : {Arp, Rate, Clock1, Clock2, Clock3}) {
+            bool tempoDial = id == Clock1 || id == Clock2 || id == Clock3;
+            if (tempoDial && !ed.value(id))
+                ed.beatKey(id).onClick();
             auto &dial = ed.controls[id].knob;
             auto original = ed.value(id);
             CHECK(dial.isVisible() && dial.getInterval() == 1);
@@ -250,9 +253,36 @@ int main() {
             CHECK(ed.value(id) == 2);
             if (id == Clock3)
                 CHECK(!ed.controls[Rate3].knob.isVisible());
-            dial.setValue(original, sendNotificationSync);
+            if (tempoDial) {
+                ed.beatKey(id).onClick();
+                CHECK(!ed.value(id));
+                ed.beatKey(id).onClick();
+                CHECK(ed.value(id) == 2);
+                ed.beatKey(id).onClick();
+            } else
+                dial.setValue(original, sendNotificationSync);
             ed.timerCallback();
         }
+        for (int id : {Type1, Type2, Wave3})
+            ed.controls[id].key(id == Wave3 ? 5 : 3).onClick();
+        for (int i = Detail1; i <= Smooth3; ++i) {
+            CHECK(ed.controls[i].knob.isVisible());
+            seen[i] = true;
+        }
+        ed.beatKey(Clock1).onClick();
+        ed.beatKey(Clock3).onClick();
+        for (int i = 0; i < 60; ++i)
+            synth.processBlock(output, notes);
+        for (auto &scope : ed.scopes)
+            scope.timerCallback();
+        ed.lfoDisplay.timerCallback();
+        snap("Chaos.png");
+        ed.beatKey(Clock1).onClick();
+        ed.beatKey(Clock3).onClick();
+        for (int id : {Type1, Type2, Wave3})
+            ed.controls[id].key(0).onClick();
+        for (int id : {Clock1, Clock2, Clock3})
+            seen[id] = true;
         ed.change(MixPitch, 0);
         for (int id : {PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute}) {
             auto &choice = ed.controls[id].choice;
@@ -431,6 +461,35 @@ int main() {
         }
     };
     ed.tabs[5].onClick();
+    ed.change(OnChorus, 0);
+    ed.change(Bypass, 1);
+    for (int k = 0; k < 5; ++k) {
+        auto &key = ed.controls[ChorusModel].key(k);
+        CHECK(key.isVisible());
+        key.onClick();
+        CHECK(ed.value(ChorusModel) == k && key.getToggleState() && ed.enabled(OnChorus) && ed.enabled(Bypass));
+        CHECK(ed.controls[ChorusTone].knob.isVisible() == (k > 0 && k < 4));
+        CHECK(ed.controls[Speed].knob.isVisible() == (k == 0 || k == 4));
+        record();
+        if (k == 2)
+            snap("JChorus.png");
+        if (k == 4)
+            snap("CEChorus.png");
+    }
+    ed.change(EchoEngine, 0);
+    ed.change(VerbEngine, 0);
+    ed.timerCallback();
+    for (int id : {ChorusSync, PhaserSync, DSync, EchoSync, PreSync, WowSync}) {
+        CHECK(ed.beatKey(id).isVisible());
+        if (!ed.value(id))
+            ed.beatKey(id).onClick();
+        CHECK(ed.controls[id].knob.isVisible());
+        record();
+    }
+    snap("BeatFX.png");
+    for (int id : {ChorusSync, PhaserSync, DSync, EchoSync, PreSync, WowSync})
+        ed.beatKey(id).onClick();
+    record();
     for (int k = 0; k < 8; k++) {
         CHECK(ed.dirtKeys[k].isVisible());
         ed.dirtKeys[k].onClick();
@@ -472,6 +531,10 @@ int main() {
         }
         record();
         snap(kind ? "Hall.png" : "Tide.png");
+        ed.beatKey(TideModSync + kind).onClick();
+        CHECK(ed.controls[TideModSync + kind].knob.isVisible());
+        record();
+        ed.beatKey(TideModSync + kind).onClick();
     }
     ed.tabs[10].onClick();
     auto &bank = ed.browser;
@@ -525,6 +588,11 @@ int main() {
     ed.change(DirtModel, 6);
     ed.change(CrushBits, 4);
     ed.change(DirtMix, .73f);
+    ed.change(ChorusModel, 2);
+    ed.change(ChorusTone, .33f);
+    ed.change(Detail2, .67f);
+    ed.change(PhaserSync, 8);
+    ed.change(Wave3, 5);
     auto saved = bank.snapshot();
     bank.save.onClick();
     ed.timerCallback();
@@ -533,7 +601,14 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 8);
+    CHECK(int(doc["version"]) == 9);
+    doc.getDynamicObject()->setProperty("version", 8);
+    for (int i = ChorusModel; i < Count; ++i)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto v8 = folder.getChildFile("v8.json");
+    CHECK(v8.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry legacy8;
+    CHECK(bank.read(v8, legacy8) && legacy8.data[ChorusModel] == 0);
     doc.getDynamicObject()->setProperty("version", 7);
     for (int i = AuxSustain; i < Count; ++i)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));
@@ -596,6 +671,8 @@ int main() {
     CHECK(ed.value(PressureCut) == 2 && ed.value(WheelVib) == .5f);
     CHECK(std::abs(ed.value(WheelPitch) - 7.f) < .001f);
     CHECK(std::abs(ed.value(MixCut) - 2.f) < .001f && ed.value(CutRoute) == 2 && ed.value(MonoTrigger) == 1);
+    CHECK(ed.value(PhaserSync) == 8 && ed.value(Wave3) == 5 && std::abs(ed.value(Detail2) - .67f) < .001f);
+    CHECK(ed.value(ChorusModel) == 2 && std::abs(ed.value(ChorusTone) - .33f) < .001f);
     CHECK(std::abs(ed.value(AuxSustain) - .27f) < 1.e-5 && std::abs(ed.value(ThirdDirect + 4) - 2) < 1.e-5);
     ed.change(Cut, 1337);
     bank.save.onClick();

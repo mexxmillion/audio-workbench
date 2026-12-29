@@ -8,7 +8,7 @@ static String idFor(int i) {
     return "ember" + String(i);
 }
 static String labelFor(int i) {
-    if (i >= AuxDirect)
+    if ((i >= AuxDirect && i <= EndDirect))
         return String(i >= ThirdDirect ? "LFO 3 to " : "Env 3 to ") + specs[i].name;
     if (i >= PitchDepth)
         return specs[i].name;
@@ -24,14 +24,15 @@ static String labelFor(int i) {
            specs[i].name;
 }
 static bool steppedDial(int i) {
-    return i == Arp || i == Rate || i == Clock1 || i == Clock2 || i == Clock3;
+    return i == DSync || (i >= ChorusSync && i <= MoonModSync) || i == Arp || i == Rate || i == Clock1 ||
+           i == Clock2 || i == Clock3;
 }
 static String formatted(int i, float v) {
     if (steppedDial(i))
         return StringArray::fromTokens(specs[i].options, "|", "")[roundToInt(v)];
-    if (i >= AuxDirect)
+    if ((i >= AuxDirect && i <= EndDirect))
         return formatted(Direct + (i - AuxDirect) % 8, v);
-    if (i == Rate3)
+    if (i == Rate3 || i == WowRate)
         return String(v, 2) + " Hz";
     if (i == Phase3)
         return String(v * 360, 0) + " deg";
@@ -138,7 +139,8 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= AuxSustain      ? 11
+        ParameterID id(idFor(i), i >= ChorusModel     ? 12
+                                 : i >= AuxSustain    ? 11
                                  : i >= PitchEnv      ? 10
                                  : i >= DirtModel     ? 9
                                  : i >= MixPitch      ? 8
@@ -161,7 +163,8 @@ static State::ParameterLayout layout() {
             if (i == AuxRelease || i == PitchAttack || i == DirtHP || i == Glide || i == Speed || i == Spin)
                 r.skew = .45f;
             if ((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth || i == PitchEnv ||
-                (i >= AuxDirect && (i - AuxDirect) % 8 < 3) || (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
+                ((i >= AuxDirect && i <= EndDirect) && (i - AuxDirect) % 8 < 3) ||
+                (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
                 r.skew = .44f;
                 r.symmetricSkew = true;
             }
@@ -595,7 +598,52 @@ struct Editor : AudioProcessorEditor, private Timer {
     LfoDisplay scopes[4]{
         {synth.lfoHistory, 0}, {synth.lfoHistory, 1}, {synth.lfoHistory, 2}, {synth.lfoHistory, 3}};
     int pitchSlot = 0;
-    bool extraPitch = false, synced3 = false;
+    bool extraPitch = false, chaos3 = false;
+    struct BeatKey : TextButton {
+        int lastDivision = 0;
+        bool synced = false;
+    };
+    static constexpr int clocks[] = {Clock1,
+                                     Clock2,
+                                     Clock3,
+                                     ChorusSync,
+                                     PhaserSync,
+                                     DSync,
+                                     EchoSync,
+                                     PreSync,
+                                     WowSync,
+                                     TideModSync,
+                                     MoonModSync,
+                                     TideEchoIIIds[12],
+                                     MoonHallIIIds[12],
+                                     TideEchoIIIds[14],
+                                     MoonHallIIIds[14],
+                                     TideEchoIIIds[15],
+                                     MoonHallIIIds[15]};
+    std::array<BeatKey, std::size(clocks)> beatKeys;
+    BeatKey &beatKey(int id) {
+        auto it = std::find(std::begin(clocks), std::end(clocks), id);
+        jassert(it != std::end(clocks));
+        return beatKeys[size_t(it - std::begin(clocks))];
+    }
+    void syncButton(int id, String label, int x, int y, int width) {
+        auto &key = beatKey(id);
+        key.setButtonText(label.toUpperCase());
+        int w = std::min(width - 2, 82);
+        key.setBounds(x + (width - w) / 2, y, w, 20);
+        key.setToggleState(value(id) != 0, dontSendNotification);
+        key.setVisible(true);
+    }
+    void timed(int param, int clock, String label, int x, int y, int w, int h, int gate = -1) {
+        syncButton(clock, label, x, y, w);
+        put(value(clock) ? clock : param, x, y + 20, w, h - 20, "-", gate);
+    }
+    bool timingChanged() const {
+        for (size_t i = 0; i < beatKeys.size(); ++i)
+            if (beatKeys[i].synced != bool(value(clocks[i])))
+                return true;
+        return false;
+    }
     Image metal = ImageCache::getFromMemory(BinaryData::Metal_png, BinaryData::Metal_pngSize);
     String programCaption;
     PerformanceWheel pitchWheel{true, synth.pendingBend}, modWheel{false, synth.pendingMod};
@@ -653,7 +701,8 @@ struct Editor : AudioProcessorEditor, private Timer {
     static constexpr int expressionPage = 6;
     static constexpr int panelOrder[] = {0, 1, 8, 7, expressionPage, 2, 3, 4, 5, 9, 10};
     static bool responseKeys(int i) {
-        return i == LReset1 || i == LReset2 || i == Reset3 || i == Type1 || i == Type2 || i == Wave3;
+        return i == ChorusModel || i == LReset1 || i == LReset2 || i == Reset3 || i == Type1 || i == Type2 ||
+               i == Wave3;
     }
     static bool voiceKey(int i) {
         return i == Sync || i == Latch || i == Mode || i == NotePriority || i == MonoTrigger || i == GlideMode;
@@ -734,7 +783,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         return k == 0 ? Point<int>(353, 127) : Point<int>(34 + 533 * (k - 1), 516);
     }
     TextButton routes[4], dirtKeys[8];
-    int shownDirt = -1;
+    int shownDirt = -1, shownChorus = -1;
     void enableDirt() {
         if (!enabled(OnDirt))
             change(OnDirt, 1);
@@ -754,7 +803,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         int gate = -1;
     };
     Control controls[Count];
-    int stripClock[2]{};
+    TextButton chaosStrip[2];
     int page = 0, shownBank = -1, shownMix = -1, shownFilter = -1, styles[2]{-1, -1}, ltype[2]{-1, -1};
     Patch backup{};
     int oldIndex = 0;
@@ -851,6 +900,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             int id = spacePage ? MoonHallIIIds[k] : TideEchoIIIds[k];
             change(id, spaceValue(id, spacePage ? MoonHallIIBank[n][k] : TideEchoIIBank[n][k]));
         }
+        change(TideModSync + spacePage, 0);
         change(EchoEngine + spacePage, 1);
         change(OnEcho + spacePage, 1);
         change(Bypass, 0);
@@ -933,6 +983,34 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         for (auto &scope : scopes)
             addChildComponent(scope);
+        for (int id : clocks) {
+            auto &key = beatKey(id);
+            addChildComponent(key);
+            key.getProperties().set("rocker", true);
+            key.setMouseCursor(MouseCursor::PointingHandCursor);
+            key.setTooltip(labelFor(id) + " • Click to switch between free time and beats.");
+            key.onClick = [this, id] {
+                auto &b = beatKey(id);
+                if (value(id)) {
+                    b.lastDivision = int(value(id));
+                    change(id, 0);
+                } else {
+                    int initial = id == DSync                                    ? 3
+                                  : id == EchoSync || id == PreSync              ? 2
+                                  : id == Clock1 || id == Clock2 || id == Clock3 ? 3
+                                                                                 : 4;
+                    change(id, b.lastDivision ? b.lastDivision : initial);
+                }
+                timerCallback();
+            };
+        }
+        for (int j = 0; j < 2; ++j) {
+            auto &key = chaosStrip[j];
+            addChildComponent(key);
+            key.getProperties().set("route", true);
+            key.setButtonText("CHAOS");
+            key.onClick = [this] { tabs[2].onClick(); };
+        }
         addChildComponent(pitchSelect);
         pitchSelect.getProperties().set("route", true);
         pitchSelect.setTooltip("Cycle pitch routes 1, 2 and 3. Active routes add together.");
@@ -987,11 +1065,17 @@ struct Editor : AudioProcessorEditor, private Timer {
                     button.setTitle(labelFor(i) + " " + options[k]);
                     button.setTooltip(options[k]);
                     button.getProperties().set("rocker", true);
-                    if (i == Wave3)
+                    if (i == Wave3 && k < 5)
                         button.getProperties().set("wave", k);
-                    button.setButtonText(options[k]);
+                    button.setButtonText(i == ChorusModel && !k ? "Orig" : options[k]);
                     button.onClick = [this, i, k] {
                         change(i, k);
+                        if (i == ChorusModel) {
+                            if (!enabled(OnChorus))
+                                change(OnChorus, 1);
+                            if (!enabled(Bypass))
+                                change(Bypass, 0);
+                        }
                         timerCallback();
                     };
                 }
@@ -1088,7 +1172,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                             change(i == L1 ? OnL1 : OnL2, 1);
                         if (i == DigMod && !enabled(OnL2))
                             change(OnL2, 1);
-                        if ((i >= Direct && i < OnA) || i >= AuxDirect) {
+                        if ((i >= Direct && i < OnA) || (i >= AuxDirect && i <= EndDirect)) {
                             if (!enabled(OnDirect))
                                 change(OnDirect, 1);
                             if (i >= Direct + 16 && i < OnA && !enabled(OnL1 + (i - Direct - 16) / 8))
@@ -1182,12 +1266,12 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         if (moving < 0 && bubble.isVisible() && juce::Time::getMillisecondCounterHiRes() >= hideAt)
             bubble.setVisible(false);
-        if (synced3 != bool(value(Clock3)) || (!extraPitch && (value(PitchDepth) || value(PitchEnv))) ||
+        if (timingChanged() || chaos3 != (value(Wave3) == 5) ||
+            (!extraPitch && (value(PitchDepth) || value(PitchEnv))) || shownChorus != value(ChorusModel) ||
             shownDirt != value(DirtModel) || fxChoice != value(EchoEngine) + 2 * value(VerbEngine) ||
             circuit != value(Cascade) || shownHP != value(HPMode) || shownBank != bankIndex() ||
             shownMix != mixerIndex() || shownFilter != value(Model) || styles[0] != value(StyleA) ||
-            styles[1] != value(StyleF) || ltype[0] != value(Type1) || ltype[1] != value(Type2) ||
-            stripClock[0] != value(Clock1) || stripClock[1] != value(Clock2)) {
+            styles[1] != value(StyleF) || ltype[0] != value(Type1) || ltype[1] != value(Type2)) {
             resized();
             repaint();
         }
@@ -1260,10 +1344,9 @@ struct Editor : AudioProcessorEditor, private Timer {
                 active = false;
             if (i >= Direct + 16 && i < OnA && !enabled(OnL1 + (i - Direct - 16) / 8))
                 active = false;
-            if (i == ember::Time && value(DSync))
-                active = false;
-            const int column = i >= AuxDirect ? (i - AuxDirect) % 8 : (i - Direct) % 8;
-            if (((i >= Direct && i < OnA) || i >= AuxDirect) &&
+
+            const int column = (i >= AuxDirect && i <= EndDirect) ? (i - AuxDirect) % 8 : (i - Direct) % 8;
+            if (((i >= Direct && i < OnA) || (i >= AuxDirect && i <= EndDirect)) &&
                 ((shownBank == 2 && column == 1) || (shownBank >= 2 && column == 2)))
                 active = false;
             if (i == R || i == FR) {
@@ -1351,11 +1434,11 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         if (responseKeys(i)) {
             int count = 1 + c.otherKeys.size();
-            int width = std::min(58, (w - 4) / count);
+            int width = i == Wave3 ? 27 : std::min(58, (w - 4) / count);
             for (int k = 0; k < count; ++k) {
                 auto &button = c.key(k);
-                button.setBounds(x + (w - width * count) / 2 + k * width, y + title + (h - title - 27) / 2,
-                                 width - 1, 27);
+                button.setBounds(x + (i == Wave3 ? 1 : (w - width * count) / 2) + k * width,
+                                 y + title + (h - title - 27) / 2, i == Wave3 && k == 5 ? 45 : width - 1, 27);
                 button.setVisible(true);
             }
         } else if (voiceKey(i)) {
@@ -1382,6 +1465,11 @@ struct Editor : AudioProcessorEditor, private Timer {
         moving = hoverParam = -1;
         bubble.setVisible(false);
         plates.clear();
+        for (int id : clocks) {
+            auto &key = beatKey(id);
+            key.setVisible(false);
+            key.synced = value(id) != 0;
+        }
         for (auto &link : routes)
             link.setVisible(false);
         for (auto &c : controls) {
@@ -1420,6 +1508,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         modWheel.setBounds(70, 743, 46, 76);
         keyboard.setBounds(121, 743, 958, 76);
         fxChoice = int(value(EchoEngine) + 2 * value(VerbEngine));
+        shownChorus = int(value(ChorusModel));
         shownDirt = int(value(DirtModel));
         for (int k = 0; k < 8; k++) {
             dirtKeys[k].setVisible(page == 5);
@@ -1588,7 +1677,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             box(21, 476, 1058, 117, "VOICE & TIMING");
             row(28, 506, 1042, 81, {Retrig, EnvTiming, PairTune, PairPan});
         }
-        synced3 = value(Clock3) != 0;
+        chaos3 = value(Wave3) == 5;
         for (auto &scope : scopes)
             scope.setVisible(page == 2);
         if (page == 2) {
@@ -1599,24 +1688,32 @@ struct Editor : AudioProcessorEditor, private Timer {
                 box(21, y, 1058, 90, j == 3 ? "ENV 3" : "LFO " + String(j + 1), sage);
                 scopes[j].setBounds(115, y + 6, 74, 29);
                 if (j < 2) {
-                    put(Type1 + j, 29, y + 42, 169, 31, "-", OnL1 + j);
-                    int kind = ltype[j];
-                    int extra = kind == 1 ? LSteps1 : kind == 2 ? LSlew1 : LWander1;
-                    put(Clock1 + j, 180, y + 4, 177, 82, "Clock", OnL1 + j);
-                    put(Delay1 + j, 357, y + 4, 177, 82, "Fade", OnL1 + j);
-                    put(LReset1 + j, 517, y + 4, 211, 82, "Reset", OnL1 + j);
-                    put(LPhase1 + j, 711, y + 4, 177, 82, "Phase", OnL1 + j);
-                    put(extra + j, 888, y + 4, 177, 82,
-                        kind == 1   ? "Steps"
-                        : kind == 2 ? "Lag time"
-                                    : "Wander",
-                        OnL1 + j);
+                    put(Type1 + j, 29, y + 42, 183, 31, "-", OnL1 + j);
+                    int kind = ltype[j], gate = OnL1 + j;
+                    put(Delay1 + j, 216, y + 4, 137, 82, "Fade", gate);
+                    put(LReset1 + j, 359, y + 4, 212, 82, "Reset", gate);
+                    put(LPhase1 + j, 595, y + 4, 130, 82, "Phase", gate);
+                    if (kind == 3) {
+                        put(Detail1 + j, 740, y + 4, 156, 82, "Detail", gate);
+                        put(Smooth1 + j, 904, y + 4, 156, 82, "Smooth", gate);
+                    } else {
+                        int extra = kind == 1 ? LSteps1 : kind == 2 ? LSlew1 : LWander1;
+                        put(extra + j, 809, y + 4, 177, 82,
+                            kind == 1   ? "Steps"
+                            : kind == 2 ? "Lag time"
+                                        : "Wander",
+                            gate);
+                    }
                 } else if (j == 2) {
-                    put(Wave3, 29, y + 42, 169, 31, "-");
-                    const int ids[] = {Clock3, Fade3, Reset3, Phase3, Rate3};
-                    const char *labels[] = {"Clock", "Fade", "Reset", "Phase", "Rate"};
-                    for (int k = 0; k < (synced3 ? 4 : 5); ++k)
-                        put(ids[k], 180 + k * 177, y + 4, 177, 82, labels[k]);
+                    put(Wave3, 29, y + 42, 183, 31, "-");
+                    put(Fade3, 216, y + 4, 137, 82, "Fade");
+                    put(Reset3, 359, y + 4, 212, 82, "Reset");
+                    put(Phase3, 595, y + 4, 130, 82, "Phase");
+                    if (chaos3) {
+                        put(Detail3, 728, y + 4, 107, 82, "Detail");
+                        put(Smooth3, 835, y + 4, 107, 82, "Smooth");
+                    }
+                    timed(Rate3, Clock3, "3 SYNC", chaos3 ? 945 : 809, y + 4, chaos3 ? 111 : 177, 82);
                 } else {
                     const int ids[] = {PitchAttack, PitchDecay, AuxSustain, AuxRelease, PitchCurve};
                     const char *labels[] = {"Attack", "Decay", "Sustain", "Release", "Curve"};
@@ -1762,6 +1859,19 @@ struct Editor : AudioProcessorEditor, private Timer {
                 box(21, y, 1058, 99, "", r % 2 ? sage : copper);
                 for (int j = 0; j < 8; j++) {
                     int n = order[r * 8 + j], id = k ? MoonHallIIIds[n] : TideEchoIIIds[n];
+                    if (n == 21) {
+                        timed(id, TideModSync + k, "MOD SYNC", 29 + j * 130, y + 4, 128, 91, OnEcho + k);
+                        continue;
+                    }
+                    if (n == 12 || n == 14 || n == 15) {
+                        syncButton(id,
+                                   n == 12   ? (k ? "PRE SYNC" : "TIME SYNC")
+                                   : n == 14 ? "HOLD SYNC"
+                                             : "PULSE SYNC",
+                                   29 + j * 130, y + 4, 128);
+                        put(id, 29 + j * 130, y + 24, 128, 71, "-", OnEcho + k);
+                        continue;
+                    }
                     put(id, 29 + j * 130, y + 4, 128, 91,
                         id == Damp ? "Damping"
                         : k        ? MoonHallIILabels[n]
@@ -1816,19 +1926,53 @@ struct Editor : AudioProcessorEditor, private Timer {
                 }
                 box(x, y, width, 155, section[j]);
                 power(OnDirt + j, x + width - 70, y + 7);
+                if (j == 3) {
+                    put(ChorusModel, x + 4, y + 38, width - 8, 28, "-", OnChorus);
+                    bool fixed = shownChorus >= 1 && shownChorus <= 3;
+                    int pitch = (width - 6) / 3;
+                    put(Chorus, x + 3, y + 69, pitch, 84, "Mix", OnChorus);
+                    int rx = x + 3 + pitch;
+                    if (fixed && !value(ChorusSync)) {
+                        syncButton(ChorusSync, "SYNC", rx, y + 69, pitch);
+                    } else
+                        timed(Speed, ChorusSync, "SYNC", rx, y + 69, pitch, 84, OnChorus);
+                    put(fixed ? ChorusTone : Depth, x + 3 + 2 * pitch, y + 69, pitch, 84, fixed ? "Tone" : "Depth",
+                        OnChorus);
+                    continue;
+                }
                 int n = start[j + 1] - start[j], w = (width - 12) / n;
-                if (j == 5)
-                    w = 64;
+                if (j == 5) {
+                    put(Delay, x + 5, y + 40, 93, 106, "Mix", OnDelay);
+                    timed(ember::Time, DSync, "TIME SYNC", x + 98, y + 40, 93, 106, OnDelay);
+                    put(Back, x + 191, y + 40, 93, 106, "Repeats", OnDelay);
+                    continue;
+                }
+                if (j == 6 && !value(EchoEngine)) {
+                    put(Echo, x + 3, y + 40, 46, 106, "Mix", OnEcho);
+                    timed(Age, EchoSync, "Time Sync", x + 49, y + 40, 57, 106, OnEcho);
+                    put(Regen, x + 106, y + 40, 50, 106, "Regen", OnEcho);
+                    put(Wow, x + 156, y + 40, 45, 106, "Wow", OnEcho);
+                    timed(WowRate, WowSync, "Wow Sync", x + 201, y + 40, 57, 106, OnEcho);
+                    continue;
+                }
                 for (int i = 0; i < n; i++) {
                     int idx = start[j] + i;
                     if (j == 6 && value(EchoEngine))
                         idx = TideEchoIIIds[i == 3 ? 7 : i];
                     if (j == 7 && value(VerbEngine))
                         idx = MoonHallIIIds[i == 1 ? 2 : i == 2 ? 18 : i];
-                    put(idx, x + 6 + i * w, y + 40, idx == DSync ? 93 : w, 106,
-                        idx == TideTime                                                               ? "Time"
-                        : idx == MoonDamp                                                             ? "Damp Hz"
-                        : idx == DSync                                                                ? "Sync"
+                    int clock = idx == Spin       ? PhaserSync
+                                : idx == Pre      ? PreSync
+                                : idx == TideTime ? TideEchoIIIds[12]
+                                : idx == MoonPre  ? MoonHallIIIds[12]
+                                                  : -1;
+                    if (clock >= 0) {
+                        timed(idx, clock, idx == Pre || idx == MoonPre ? "PRE SYNC" : "SYNC", x + 6 + i * w,
+                              y + 40, w, 106, OnDirt + j);
+                        continue;
+                    }
+                    put(idx, x + 6 + i * w, y + 40, w, 106,
+                        idx == MoonDamp                                                               ? "Damp Hz"
                         : idx == Feed                                                                 ? "Fdbk"
                         : idx == Phase || idx == Chorus || idx == Verb || idx == Delay || idx == Echo ? "Mix"
                                                                                                       : "",
@@ -1840,12 +1984,11 @@ struct Editor : AudioProcessorEditor, private Timer {
         for (int j = 0; j < 2; j++) {
             int y = 650 + j * 39;
             power(OnL1 + j, 26, y, 58, 29);
-            put(Shape1 + 2 * j, 84, y, 84, 30, "-", OnL1 + j);
-            stripClock[j] = int(value(Clock1 + j));
-            if (!stripClock[j])
-                put(L1 + 2 * j, 245 + 65 * j, 638, 65, 91, j ? "Rate 2" : "Rate 1", OnL1 + j);
-            else if (page != 2)
-                put(Clock1 + j, 245 + 65 * j, 638, 65, 91, j ? "Sync 2" : "Sync 1", OnL1 + j);
+            chaosStrip[j].setVisible(ltype[j] == 3);
+            chaosStrip[j].setBounds(91, y, 76, 30);
+            if (ltype[j] != 3)
+                put(Shape1 + 2 * j, 84, y, 84, 30, "-", OnL1 + j);
+            timed(L1 + 2 * j, Clock1 + j, j ? "2 SYNC" : "1 SYNC", 245 + 65 * j, 634, 65, 95, OnL1 + j);
         }
         put(CrossL, 375, 638, 70, 91, "LFO mix");
         const char *names[] = {"Pitch", "Cutoff", "Amp", b == 4 ? "Shape" : "Width", "Pan"};
@@ -1944,13 +2087,6 @@ struct Editor : AudioProcessorEditor, private Timer {
         g.fillRect(378, 627, 64, 2);
         text("LFO  /  WAVEFORM", 28, 627, 139, 21, 12, cream);
         text("LFO OUT", 169, 627, 74, 21, 12, cream);
-        if (page == 2)
-            for (int j = 0; j < 2; j++)
-                if (stripClock[j]) {
-                    text(j ? "SYNC 2" : "SYNC 1", 245 + j * 65, 638, 65, 20, 12, cream);
-                    text(formatted(Clock1 + j, value(Clock1 + j)), 245 + j * 65, 663, 65, 30, 14, copper);
-                }
-
         for (auto &card : plates) {
             // Printed section rules on a continuous faceplate.
             int x = card.x + 12, y = card.y + 20;
@@ -2132,6 +2268,10 @@ struct Editor : AudioProcessorEditor, private Timer {
         if (page == 9) {
             text("ENGINE", 575, 126, 107, 32, 14, cream);
         }
+        if (page == 5 && shownChorus >= 1 && shownChorus <= 3 && !value(ChorusSync)) {
+            const char *rates[] = {"0.51 Hz", "0.86 Hz", "9.75 Hz"};
+            text(rates[shownChorus - 1], 625, 378, 69, 23, 12, cream);
+        }
         if (page == 3) {
             text("DIRECT", 26, 115, 67, 24, 14, cream, false);
             for (int k = 0; k < 8; ++k)
@@ -2141,17 +2281,15 @@ struct Editor : AudioProcessorEditor, private Timer {
             text(enabled(OnArp) ? "ARP ON" : "ARP OFF", 33, 153, 120, 24, 13, enabled(OnArp) ? phosphor : cream,
                  false);
             text("AUXILIARY", 33, 547, 130, 24, 12, cream, false);
-            if (synced3)
-                text("SYNC", 888, 443, 177, 24, 13, phosphor);
         }
         const char *hints[] = {
             "Choose a source below each modulation dial. Edit ENV 3 and LFO 3 on Arp & LFO.",
             "Set oscillator tuning here. Use Pitch above the keyboard for modulation depth.",
-            "Play a note to see the live signals. Assign each source below or use Modulation for individual "
-            "oscillators.",
+            "Sync follows the selected clock. Chaos adds smooth drift. Detail adds faster movement.",
             "Each row sends one source to eight destinations. Center a dial to remove that connection.",
             "Choose a source and target, then turn Amount. LFO mix uses the blend knob above the keyboard.",
-            "FX at the top bypasses the whole rack. Choose Seconds in Delay Sync to set time manually.",
+            "Press Sync to switch between free timing and beat divisions. Set host or internal tempo on Arp & "
+            "LFO.",
             "Positive sustain raises the held level. Positive attack, decay and release lengthen those stages. "
             "Double-click a mapping to reset.",
             "Pair uses two of 12 voices per key. Select a D filter on Sound to use the Cascade circuit. Adjust "

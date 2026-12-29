@@ -1,6 +1,33 @@
-# Ember 1.17.0
+# Ember 1.18.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
+
+## Chorus
+
+Open **Effects → Chorus**. Pressing a circuit key enables the chorus and the FX rack. The Mix knob blends the delayed signal with the dry voice. All modes retain a dry component at maximum Mix.
+
+- **Orig** preserves the original Ember sound and uses Rate and Depth.
+- **J I** adds a slow stereo sweep. Start at 55% Mix and 60% Tone.
+- **J II** moves faster with the same spread. Try 70% Mix for sustained chords.
+- **I+II** gives a quick, shallow shimmer. Both channels move together.
+- **CE** uses a warmer, centered pedal-style sweep. Try 0.85 Hz, 70% Depth and 55% Mix.
+
+The three J modes share a Tone control. Their free-running modulation rates are 0.513, 0.863 and 9.75 Hz, based on [Juno-60 measurements](https://github.com/pendragon-andyh/Juno60/blob/master/Chorus/README.md). CE uses a triangular modulation signal inspired by the [CE-2 circuit](https://anasounds.com/working-analog-chorus-effect-boss-ce2/). These are original DSP interpretations with filtered, saturating delay lines. Changes crossfade over 18 ms.
+
+Run `clang++ -std=c++17 -O3 ChorusTest.cpp -o chorustest && ./chorustest` to check stereo width, bypass and rapid switching.
+
+## Beat sync and Chaos
+
+On **Arp & LFO**, set Clock to Host to follow the DAW, or Internal to use Tempo. Host falls back to Tempo when the host supplies no BPM. Tempo sync sets the cycle length. Key reset and phase remain independent of transport position.
+
+Press **1 Sync** or **2 Sync** above the keyboard, or **3 Sync** in the LFO 3 row. The illuminated key switches the rate dial to beat divisions. Turn it off to return to your free rate. The editor remembers the last division used by each switch while open. D means dotted and T means triplet. Bar values assume four quarter notes.
+
+- Select **Chaos** in an LFO row. Detail adds faster layers of smooth noise. Smooth rounds the movement over a fraction of each cycle. Try 2 bars, 35% Detail and 55% Smooth with a small positive Cutoff depth. The noise continues to evolve across beats. On Key restarts the contour.
+- Effects has separate switches for chorus, phaser, delay time, tape time, tape wow and reverb pre-delay. Sync overrides the fixed J rates. J I and J II use the same sweep when set to the same division.
+- On Space, use Mod Sync for TideEcho II or MoonHall II. Their existing time, hold and pulse selectors also have sync keys. Loading a Space program restores that program's free modulation rate.
+- Existing presets retain their source and timing indices. Check normalized automation for LFO type, LFO 3 wave and clock menus after upgrading, as those menus have new choices.
+
+Run `clang++ -std=c++17 -O3 TimingTest.cpp -o timingtest && ./timingtest` for the clock and noise checks.
 
 ## Rendering and regression tests
 
@@ -48,7 +75,7 @@ Open **Arp & LFO** and play a note. Four live traces follow LFO 1, LFO 2, LFO 3 
 
 For a pitch scoop, set Attack to 0 ms, Decay to 100 ms, Sustain to 0% and Curve to Linear. Select **Env 3** under **Pitch** above the keyboard and set depth to **−2 st**. Clear the pitch depth to remove the scoop. You can keep using the same contour for cutoff or pan.
 
-**LFO 3** offers sine, triangle, ramp, square and sample & hold. Turn the Clock dial to Hz for the Rate knob or a division for tempo sync. Free shares a running clock, On key restarts at the selected phase. Fade brings in the modulation gradually. Choose LFO 3 under a strip destination, use its row on Modulation, or select it as a Matrix source.
+**LFO 3** offers sine, triangle, ramp, square and sample & hold. The 3 Sync button switches Rate between Hz and beat divisions. Free shares a running clock, On key restarts at the selected phase. Fade brings in the modulation gradually. Choose LFO 3 under a strip destination, use its row on Modulation, or select it as a Matrix source.
 
 Older patches can have simultaneous pitch routes. Click the numbered Pitch label to cycle through the original strip (1), former Pitch Mod (2) and former Pitch Env (3). Their depths add. Route 3 preserves the ±24 semitone range. Check source menu automation in hosts that store normalized positions because the menus gained choices.
 
@@ -58,7 +85,7 @@ Run `clang++ -std=c++17 -O3 PitchTest.cpp -o pitchtest && ./pitchtest` to check 
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
-Version 1.8 patches and sessions load with zero pitch depth. Ember 1.13 reads formats 1–5 using Classic distortion and neutral additional controls. Formats before 5 default the modulation mix depths to zero. Formats 1–6 load with Pitch Env at zero. Format 7 imports with route 3 set to ENV 3 and AD release. New .ember files use format 8 and need Ember 1.17 or later.
+Version 1.8 patches and sessions load with zero pitch depth. Ember 1.13 reads formats 1–5 using Classic distortion and neutral additional controls. Formats before 5 default the modulation mix depths to zero. Formats 1–6 load with Pitch Env at zero. Format 7 imports with route 3 set to ENV 3 and AD release. Formats 1–8 load the original chorus. New .ember files use format 9 and need Ember 1.18 or later.
 
 ## Distortion
 
