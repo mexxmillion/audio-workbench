@@ -75,7 +75,13 @@ int main() {
         }
     }
     ed.tabs[0].onClick();
-    CHECK(ed.controls[Cut].knob.isVertical());
+    auto travel = [&](int id) {
+        auto &s = ed.controls[id].knob;
+        return s.isVertical()
+                   ? std::abs(s.getPositionOfValue(s.getMaximum()) - s.getPositionOfValue(s.getMinimum()))
+                   : 0.f;
+    };
+    CHECK(travel(Cut) >= 120 && travel(Env) == travel(Cut));
     ed.controls[Cascade].choice.setSelectedId(1, sendNotificationSync);
     ed.timerCallback();
     CHECK(!ed.value(Cascade) && !ed.controls[Cut].knob.isVertical());
@@ -94,6 +100,13 @@ int main() {
             ed.tabs[page].onClick();
             if (page == 0 && b == 2) {
                 auto &noise = ed.controls[Noise].knob;
+                printf("Travel in pixels: Filter %.0f, ADSR %.0f, Noise %.0f\n", travel(Env), travel(A),
+                       travel(Noise));
+                CHECK(travel(Env) >= 120 && travel(Env) == travel(Cut) && travel(Track) == travel(Cut));
+                for (int id = A; id <= FR; ++id) {
+                    CHECK(travel(id) >= 130);
+                }
+                CHECK(travel(Noise) >= 100);
                 CHECK(noise.isVertical() && !noise.getSliderSnapsToMousePosition());
                 CHECK(noise.getMouseDragSensitivity() == 300);
                 CHECK(std::abs(noise.proportionOfLengthToValue(.1) - .01) < 1.e-6);

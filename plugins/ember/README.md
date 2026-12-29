@@ -1,10 +1,10 @@
-# Ember 1.9
+# Ember 1.9.1
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
 ## Pitch modulation and mixer controls
 
-On Sound, use Pitch mod next to Noise or open Voice for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are on Arp & LFO. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
+On Sound, use Pitch mod below the AMP graph or open Voice for a larger version of the same control. Select LFO 1 for cyclic pitch motion or ENV 2 to follow the filter envelope. The depth runs from −12 to +12 semitones and is finer near zero. It applies to all oscillators before individual tuning and adds to existing vibrato and matrix routing. Dragging the depth in LFO mode turns on LFO 1. Its rate, waveform and switch are on Arp & LFO. Try 0.15 st with a slow triangle, or use ENV 2 with a short decay, zero sustain and +7 st for a quick downward sweep.
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
@@ -49,6 +49,9 @@ In Calibrated mode attack reaches peak, decay reaches the sustain level and rele
 For the timing tests compile Source/EnvelopeTest.cpp with clang++ -std=c++17 -O3.
 
 ## Hardware panels
+
+In 1.9.1 the Sound page uses compact waveform symbols and a row of page keys with an amber indicator. The J OTA and D Cascade envelope amount faders have the same travel as cutoff. The amber centre tick marks zero on bipolar faders. The J envelopes have full-height ADSR and key rate faders.
+
 On Sound, choose oscillators, mixer, filter and both envelopes independently. Load DJP - Honey for an example with three hardware families. The controls follow each selected module. All models share charcoal panels, silver knob caps and amber markings. Knob grips, tick patterns and fader layouts still follow the module. The D Series filter selector beside Drive switches between Ladder and Cascade. The host still identifies the D family as D Ladder for compatibility. The 32 to 2 ft range controls on D oscillators A and B adjust octaves independently of Tune.
 
 The drawings are original interpretations. Existing parameter IDs are unchanged.

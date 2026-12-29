@@ -1,5 +1,6 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Engine.h"
+#include "BinaryData.h"
 using namespace ember;
 using namespace juce;
 using State = AudioProcessorValueTreeState;
@@ -7,7 +8,8 @@ static String idFor(int i) {
     return "ember" + String(i);
 }
 static String labelFor(int i) {
-    if (i >= PitchDepth) return specs[i].name;
+    if (i >= PitchDepth)
+        return specs[i].name;
     return (i == TideTime || i == TideFeedback ? String("Tide ")
             : i >= MoonFirst                   ? String("Moon ")
             : i >= TideFirst                   ? String("Tide ")
@@ -363,24 +365,42 @@ struct Skin : Hardware {
             g.fillEllipse(cx - 3.6f, cy - 3.6f, 7.2f, 7.2f);
             return;
         }
-        g.setColour(Colours::black);
-        g.fillRoundedRectangle(r, 5);
-        r = r.reduced(1.2f);
-        Colour top = on ? Colour(0xffffc86e) : Colour(0xff424043),
-               base = on ? Colour(0xffe58b32) : Colour(0xff201f20);
-        g.setGradientFill(ColourGradient(down ? base : top, 0, 0, down ? top : base, 0, r.getHeight(), false));
-        g.fillRoundedRectangle(r, 4);
-        g.setColour(hover ? cream : on ? copper : Colour(0xff59575a));
-        g.drawRoundedRectangle(r, 4, 1);
+        bool key = b.getProperties().contains("selector");
+        g.setColour(Colour(0xff090909));
+        g.fillRect(b.getLocalBounds());
+        r = r.reduced(0, 1);
+        g.setGradientFill(ColourGradient(Colour(down || on ? 0xff1d1d1e
+                                                : hover    ? 0xff514e48
+                                                           : 0xff393838),
+                                         0, 1, Colour(0xff222123), 0, r.getBottom(), false));
+        g.fillRect(r);
+        g.setColour(Colour(on || down ? 0xff101011 : 0xff686563));
+        g.drawHorizontalLine(2, 1, r.getRight());
+        if (key) {
+            int x = b.getWidth() / 2;
+            g.setColour(Colour(0xff090909));
+            g.fillRect(x - 10, 5, 20, 4);
+            g.setColour(on ? copper : Colour(0xff41352c));
+            g.fillRect(x - 9, 6, 18, 2);
+        }
     }
     void drawButtonText(Graphics &g, TextButton &b, bool hover, bool down) override {
-        if (!b.getProperties().contains("rocker")) {
-            LookAndFeel_V4::drawButtonText(g, b, hover, down);
-            return;
-        }
-        g.setColour(b.getToggleState() ? cream : Colour(0xffb5aba1));
-        g.setFont(Font(FontOptions(12.f, Font::bold)));
-        g.drawFittedText(b.getButtonText(), 17, 0, b.getWidth() - 20, b.getHeight(), Justification::centred, 1);
+        bool key = b.getProperties().contains("selector"), rocker = b.getProperties().contains("rocker");
+        auto area = b.getLocalBounds();
+        if (key)
+            area.removeFromTop(6);
+        if (rocker)
+            area.removeFromLeft(15);
+        g.setColour(b.getToggleState() || hover ? cream : Colour(0xffccc4b9));
+        g.setFont(Font(FontOptions(11.8f, Font::bold)));
+        auto str = b.getButtonText();
+        if (str == "<" || str == ">") {
+            float x = area.getCentreX(), y = area.getCentreY(), d = str == "<" ? -4 : 4;
+            Path p;
+            p.addTriangle(x + d, y, x - d, y - 5, x - d, y + 5);
+            g.fillPath(p);
+        } else
+            g.drawFittedText(str.toUpperCase(), area, Justification::centred, 1);
     }
     Font getTextButtonFont(TextButton &, int h) override {
         return Font(FontOptions(h < 29 ? 13.f : 14.5f, Font::bold));
@@ -434,6 +454,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         browser.loadEntry(i < 0 ? (direction > 0 ? 0 : n - 1) : (i + n + direction) % n);
     }
     int spacePage = 0, shownHP = -1, fxChoice = -1;
+    Image panel = ImageFileFormat::loadFrom(BinaryData::Panel_png, BinaryData::Panel_pngSize);
     TextButton tabs[11], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
     struct Control {
         Label label;
@@ -593,6 +614,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                                 "MIDI",  "ANALOG", "SIGNAL",    "SPACE",      "PRESETS"};
         for (int j = 0; j < 11; j++) {
             auto &t = tabs[j];
+            t.getProperties().set("selector", true);
             addAndMakeVisible(t);
             t.setButtonText(titles[j]);
             t.onClick = [this, j] {
@@ -623,7 +645,7 @@ struct Editor : AudioProcessorEditor, private Timer {
             addChildComponent(c.label);
             c.label.setJustificationType(Justification::centred);
             c.label.setColour(Label::textColourId, cream);
-            c.label.setFont(Font(FontOptions(14.f, Font::bold)));
+            c.label.setFont(Font(FontOptions(12.5f, Font::bold)));
             if ((i >= OnA && i <= OnMaster) || i == Bypass) {
                 addChildComponent(c.button);
                 c.button.onClick = [this, i] { flip(i); };
@@ -806,7 +828,7 @@ struct Editor : AudioProcessorEditor, private Timer {
     }
     int familyAt(int x, int y) const {
         if (!page) {
-            if (y >= 460)
+            if (y >= 417)
                 return styles[x >= 553];
             if (x < 514)
                 return shownBank == 4 ? 4 : shownBank ? shownBank - 1 : 4;
@@ -834,9 +856,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                  ((family == 1 && (i == LevelA || i == LevelB || i == Width || i == JDepth || i == Sub ||
                                    i == Noise || i == Trim || i == Cut || i == Res || i == Drive || i == Track ||
                                    i == Env || (i >= A && i <= FR) || i == JKeyA || i == JKeyF)) ||
-                  (family == 3 && (i == Cut || i == Res || i == Track || i == Grit)))) ||
-                (page == 2 && family == 1) || (page == 1 && family == 1 && (i == Width || i == JDepth)) ||
-                (page == 7 && i == Grit && circuit);
+                  (family == 3 && (i == Cut || i == Res || i == Track || i == Env || i == Grit))));
             c.knob.setSliderStyle(linear ? Slider::LinearVertical : Slider::RotaryHorizontalVerticalDrag);
             if (i == Noise) {
                 // UI taper only. Keep host automation and the mixer's linear gain unchanged.
@@ -876,17 +896,17 @@ struct Editor : AudioProcessorEditor, private Timer {
             c.label.setVisible(false);
             c.button.setVisible(false);
         }
-        prev.setBounds(204, 15, 34, 35);
-        menu.setBounds(240, 15, 189, 35);
-        next.setBounds(431, 15, 34, 35);
-        init.setBounds(481, 15, 63, 35);
-        undo.setBounds(549, 15, 88, 35);
-        power(OnArp, 657, 15, 92, 35);
-        power(Bypass, 754, 15, 84, 35);
-        stop.setBounds(850, 15, 62, 35);
+        prev.setBounds(204, 18, 34, 29);
+        menu.setBounds(240, 18, 189, 29);
+        next.setBounds(431, 18, 34, 29);
+        init.setBounds(481, 18, 63, 29);
+        undo.setBounds(549, 18, 88, 29);
+        power(OnArp, 657, 18, 92, 29);
+        power(Bypass, 754, 18, 84, 29);
+        stop.setBounds(850, 18, 62, 29);
         put(Gain, 998, 1, 76, 64, "-");
         for (int j = 0; j < 11; j++) {
-            tabs[j].setBounds(23 + j * 96, 69, 93, 34);
+            tabs[j].setBounds(22 + j * 96, 69, 96, 33);
             tabs[j].setToggleState(page == j, dontSendNotification);
         }
         browser.setBounds(21, 113, 1058, 480);
@@ -908,9 +928,9 @@ struct Editor : AudioProcessorEditor, private Timer {
             ltype[j] = int(value(Type1 + j));
         }
         if (page == 0) {
-            box(21, 113, 486, 340, "OSCILLATORS");
-            box(514, 113, 232, 340, "MIXER");
-            box(753, 113, 326, 340, "FILTER");
+            box(21, 113, 486, 297, "OSCILLATORS");
+            box(514, 113, 232, 297, "MIXER");
+            box(753, 113, 326, 297, "FILTER");
             power(OnFilter, 836, 118, 55, 30);
             put(Bank, 292, 118, 205, 31, "-");
             put(Mixer, 591, 118, 150, 31, "-");
@@ -918,113 +938,124 @@ struct Editor : AudioProcessorEditor, private Timer {
             controls[Model].choice.changeItemText(1, "D Series");
             if (b != 2) {
                 for (int i = 0; i < (b >= 3 ? 2 : 3); i++) {
-                    int y = 155 + i * 98;
-                    power(OnA + i, 30, y + 46, 54, 29);
+                    int y = 155 + i * 84;
+                    power(OnA + i, 31, y + 31, 53, 26);
                     put(b == 4   ? DigA + i
                         : i == 0 ? WaveA
                         : i == 1 ? WaveB
                                  : WaveC,
-                        88, y + 47, 137, 33, "-", OnA + i);
+                        88, y + 29, 135, 30, "-", OnA + i);
                     if (b == 1 && i < 2) {
-                        put(i ? RatioB : RatioA, 226, y + 1, 70, 91, "Range", OnA + i);
-                        put(i ? Tune : TuneA, 296, y + 1, 67, 91, "Tune", OnA + i);
-                        put(i ? Fine : FineA, 363, y + 1, 67, 91, "Fine", OnA + i);
-                        put(i ? LevelB : LevelA, 430, y + 1, 68, 91, "Level", OnA + i);
+                        put(i ? RatioB : RatioA, 226, y + 1, 70, 81, "Range", OnA + i);
+                        put(i ? Tune : TuneA, 296, y + 1, 67, 81, "Tune", OnA + i);
+                        put(i ? Fine : FineA, 363, y + 1, 67, 81, "Fine", OnA + i);
+                        put(i ? LevelB : LevelA, 430, y + 1, 68, 81, "Level", OnA + i);
                         continue;
                     }
-                    put(i == 0 ? TuneA : i == 1 ? Tune : TuneC, 228, y + 1, 90, 91, "Tune", OnA + i);
-                    put(i == 0 ? FineA : i == 1 ? Fine : FineC, 318, y + 1, 90, 91, "Fine", OnA + i);
-                    put(i == 0 ? LevelA : i == 1 ? LevelB : LevelC, 408, y + 1, 90, 91, "Level", OnA + i);
+                    put(i == 0 ? TuneA : i == 1 ? Tune : TuneC, 228, y + 1, 90, 81, "Tune", OnA + i);
+                    put(i == 0 ? FineA : i == 1 ? Fine : FineC, 318, y + 1, 90, 81, "Fine", OnA + i);
+                    put(i == 0 ? LevelA : i == 1 ? LevelB : LevelC, 408, y + 1, 90, 81, "Level", OnA + i);
                 }
-                if (b == 4)
-                    row(29, 353, 467, 94, {ShapeA, ShapeB, DigMod, Blend});
+                if (b == 4) {
+                    if (m == 3)
+                        row(29, 323, 467, 81, {ShapeA, ShapeB, DigMod});
+                    else
+                        row(29, 323, 467, 81, {ShapeA, ShapeB, DigMod, Blend});
+                }
                 if (b == 3) {
-                    put(Hard, 29, 366, 128, 63, "Sync");
-                    put(FM, 161, 351, 110, 92, "B to pitch");
-                    put(PWM, 271, 351, 110, 92, "B to width");
-                    put(FilterFM, 381, 351, 116, 92, "B to filter");
+                    put(Hard, 29, 329, 128, 63, "Sync");
+                    put(FM, 161, 323, 110, 81, "B to pitch");
+                    put(PWM, 271, 323, 110, 81, "B to width");
+                    put(FilterFM, 381, 323, 116, 81, "B to filter");
                 }
             } else {
                 for (int i = 0; i < 2; i++) {
-                    int x = 35 + 237 * i;
-                    power(OnA + i, x + 153, 157, 63, 29);
-                    put(i ? LevelB : LevelA, x + 136, 195, 87, 94, "Level", OnA + i);
+                    power(OnA + i, 40, 190 + 92 * i, 62, 27);
                 }
-                put(JRange, 29, 306, 105, 60, "Range");
-                put(Width, 140, 295, 102, 99, "Width", OnB);
-                put(JPwm, 245, 309, 139, 60, "PWM source", OnB);
-                put(JDepth, 388, 295, 111, 99, "PWM depth", OnB);
-                put(JSub, 135, 404, 145, 37, "-", OnSub);
+                put(LevelA, 114, 161, 94, 183, "Saw", OnA);
+                put(LevelB, 208, 161, 94, 183, "Pulse", OnB);
+                put(Width, 302, 161, 94, 183, "Width", OnB);
+                put(JDepth, 396, 161, 94, 183, "PWM depth", OnB);
+                put(JRange, 30, 349, 130, 55, "Range");
+                put(JPwm, 164, 349, 168, 55, "PWM source", OnB);
+                put(JSub, 336, 349, 158, 55, "Sub range", OnSub);
             }
-            put(Trim, 524, 158, 101, 92, "Input");
-            if (m >= 4)
-                put(BusAmount, 622, 158, 116, 92, m == 4 ? "Drive" : m == 5 ? "Ring mix" : "Fold");
-            else if (m == 1)
-                put(JHP, 622, 168, 116, 63, "High-pass");
-            else
-                put(m == 0   ? Loop
-                    : m == 2 ? PSat
-                             : Blend,
-                    622, 158, 116, 92,
-                    m == 0   ? "Feedback"
-                    : m == 2 ? "VCA color"
-                             : "A / B");
-            power(OnSub, 528, 262, 54, 28);
-            power(OnNoise, 598, 262, 54, 28);
-            put(Sub, 520, 291, 69, 96, "Sub", OnSub);
-            put(Noise, 590, 291, 69, 96, "Noise", OnNoise);
-            put(PitchDepth, 660, 264, 84, 87, "Pitch mod");
-            put(PitchSource, 660, 352, 84, 34, "-");
-            put(HPMode, 529, 390, 201, 55, "HPF / FEEDBACK");
-            if (f == 0 && circuit) {
-                put(Cut, 760, 160, 79, 175, "Cutoff", OnFilter);
-                put(Res, 839, 160, 74, 175, "Res", OnFilter);
-                put(Grit, 913, 160, 82, 175, "Rough", OnFilter);
-                put(Track, 995, 160, 78, 175, "Key", OnFilter);
-                put(Env, 760, 346, 100, 97, "Env depth", OnFilter);
-                put(Drive, 860, 346, 92, 97, "Drive", OnFilter);
-                put(Cascade, 955, 353, 115, 35, "-", OnFilter);
-                put(DSlope, 955, 398, 115, 35, "-", OnFilter);
+            if (m == 1) {
+                put(Trim, 519, 162, 71, 182, "Input");
+                power(OnSub, 597, 160, 55, 24);
+                power(OnNoise, 669, 160, 55, 24);
+                put(Sub, 590, 186, 71, 158, "Sub", OnSub);
+                put(Noise, 661, 186, 71, 158, "Noise", OnNoise);
+                put(JHP, 519, 349, 101, 55, "High-pass");
+                put(HPMode, 621, 349, 115, 55, "HPF / feedback");
             } else {
-                if (f == 1) {
-                    put(Cut, 763, 158, 96, 176, "Cutoff", OnFilter);
-                    put(Res, 859, 158, 116, 176, "Resonance", OnFilter);
-                    put(Drive, 975, 158, 96, 176, "Drive", OnFilter);
-                } else {
-                    put(Cut, 763, 155, 175, 178, "CUTOFF", OnFilter);
-                    put(Res, 938, 155, 131, 92, f == 0 ? "Emphasis" : "Resonance", OnFilter);
-                    put(Drive, 938, 249, 131, 92,
-                        f == 1   ? "OTA drive"
-                        : f == 2 ? "Cell drive"
-                                 : "Drive",
-                        OnFilter);
-                }
-                put(Env, 761, 346, 103, 97, "Env amount", OnFilter);
-                put(Track, 864, 346, 94, 97, "Key track", OnFilter);
-                if (f == 0) {
-                    put(Cascade, 955, 353, 115, 35, "-", OnFilter);
-                    put(DSlope, 955, 398, 115, 35, "-", OnFilter);
-                } else if (f == 1) {
-                    put(JMode, 959, 341, 114, 50, "Mode", OnFilter);
-                    put(JPol, 959, 395, 114, 50, "Polarity", OnFilter);
-                } else if (f == 2)
-                    put(PVel, 959, 346, 114, 97, "Velocity CV", OnFilter);
+                put(Trim, 524, 158, 101, 88, "Input");
+                if (m >= 4)
+                    put(BusAmount, 622, 158, 116, 92, m == 4 ? "Drive" : m == 5 ? "Ring mix" : "Fold");
                 else
-                    put(Variation, 959, 346, 114, 97, "Tolerance", OnFilter);
+                    put(m == 0   ? Loop
+                        : m == 2 ? PSat
+                                 : Blend,
+                        622, 158, 116, 92,
+                        m == 0   ? "Feedback"
+                        : m == 2 ? "VCA color"
+                                 : "A / B");
+                power(OnSub, 547, 248, 55, 24);
+                power(OnNoise, 655, 248, 55, 24);
+                put(Sub, 520, 272, 108, 78, "Sub", OnSub);
+                put(Noise, 628, 272, 108, 78, "Noise", OnNoise);
+                put(HPMode, 529, 350, 201, 54, "HPF / feedback");
+            }
+            if (f == 1 || (f == 0 && circuit)) {
+                put(Cut, 760, 161, 64, 183, "Cutoff", OnFilter);
+                put(Res, 824, 161, 60, 183, "Res", OnFilter);
+                put(f ? Env : Grit, 884, 161, 66, 183, f ? "Env amt" : "Rough", OnFilter);
+                put(Track, 950, 161, 60, 183, "Key", OnFilter);
+                if (f) {
+                    put(Drive, 1010, 161, 62, 183, "Drive", OnFilter);
+                    put(JMode, 763, 349, 148, 55, "Mode", OnFilter);
+                    put(JPol, 916, 349, 150, 55, "Polarity", OnFilter);
+                } else {
+                    put(Env, 1010, 161, 62, 183, "Env amt", OnFilter);
+                    put(Drive, 796, 344, 58, 62, "-", OnFilter);
+                    put(Cascade, 853, 354, 104, 42, "-", OnFilter);
+                    put(DSlope, 959, 354, 109, 42, "-", OnFilter);
+                }
+            } else {
+                put(Cut, 763, 155, 175, 155, "CUTOFF", OnFilter);
+                put(Res, 938, 155, 131, 78, f == 0 ? "Emphasis" : "Resonance", OnFilter);
+                put(Drive, 938, 233, 131, 78, f == 1 ? "OTA drive" : f == 2 ? "Cell drive" : "Drive", OnFilter);
+                put(Env, 761, 314, 103, 89, "Env amount", OnFilter);
+                put(Track, 864, 314, 94, 89, "Key track", OnFilter);
+                if (f == 0) {
+                    put(Cascade, 955, 318, 115, 35, "-", OnFilter);
+                    put(DSlope, 955, 360, 115, 35, "-", OnFilter);
+                } else if (f == 2)
+                    put(PVel, 959, 314, 114, 89, "Velocity CV", OnFilter);
+                else
+                    put(Variation, 959, 314, 114, 89, "Tolerance", OnFilter);
             }
             for (int j = 0; j < 2; j++) {
                 int x = 21 + j * 533;
-                box(x, 460, 525, 133, j ? "F ENV" : "AMP", copper);
-                put(StyleA + j, x + 74, 465, 125, 31, "-");
+                box(x, 417, 525, 204, j ? "F ENV" : "AMP", copper);
+                put(StyleA + j, x + 67, 422, 125, 31, "-");
+                if (!j) {
+                    put(PitchDepth, x + 10, 531, 84, 85, "Pitch mod");
+                    put(PitchSource, x + 94, 539, 98, 60, "Source");
+                } else {
+                    put(FilterVel, x + 10, 531, 90, 85, "Env velocity");
+                    put(FilterKey, x + 100, 531, 92, 85, "Env key");
+                }
+                bool sliders = styles[j] == 1;
                 for (int k = 0; k < 4; k++)
-                    put(A + j * 4 + k, x + 196 + 61 * k, 467, 61, 119,
+                    put(A + j * 4 + k, x + 196 + 61 * k, sliders ? 424 : 458, 61, sliders ? 190 : 120,
                         StringArray{"Attack", "Decay", "Sustain", "Release"}[k]);
                 if (!styles[j])
-                    put(DReleaseA + j, x + 439, 483, 83, 77, "Tail");
+                    put(DReleaseA + j, x + 439, 479, 83, 77, "Tail");
                 else if (styles[j] == 1)
-                    put(JKeyA + j, x + 439, 467, 83, 119, "Key rate");
+                    put(JKeyA + j, x + 439, 424, 83, 190, "Key rate");
                 else
-                    put(PVelA + j, x + 439, 467, 83, 119, "Velocity");
+                    put(PVelA + j, x + 439, 458, 83, 120, "Velocity");
             }
         }
         if (page == 1) {
@@ -1223,23 +1254,12 @@ struct Editor : AudioProcessorEditor, private Timer {
     }
     void paint(Graphics &g) override {
         g.fillAll(Colour(0xff101011));
-        g.setGradientFill(ColourGradient(Colour(0xff433936), 0, 0, Colour(0xff171517), 0, 66, false));
-        g.fillRect(0, 0, 1100, 65);
-        g.setColour(Colour(0xff66534a));
-        g.drawHorizontalLine(64, 0, 1100);
+        g.drawImage(panel, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
         auto text = [&](String str, int x, int y, int w, int h, float size, Colour color, bool center = true) {
             g.setColour(color);
             g.setFont(Font(FontOptions(size, Font::bold)));
             g.drawText(str, x, y, w, h, center ? Justification::centred : Justification::centredLeft);
         };
-        for (int x : {0, 1087}) {
-            g.setGradientFill(ColourGradient(Colour(0xff512c1c), x, 0, Colour(0xffab6235), x + 9, 0, false));
-            g.fillRect(x, 0, 13, 714);
-            for (int j = 0; j < 13; j++) {
-                g.setColour(Colours::black.withAlpha(.18f + .11f * std::sin(j * 7.f)));
-                g.drawVerticalLine(x + j, 0, 714);
-            }
-        }
         g.setColour(copper);
         for (int i = 0; i < 3; i++) {
             Path p;
@@ -1252,22 +1272,18 @@ struct Editor : AudioProcessorEditor, private Timer {
             g.fillPath(p);
         }
         text("EMBER", 91, 11, 107, 42, 30, cream);
-        text("OUTPUT", 920, 14, 75, 35, 14, cream);
+        text("OUTPUT", 920, 14, 75, 35, 12, cream);
         for (auto &card : plates) {
             Rectangle<float> r(card.x, card.y, card.w, card.h);
-            const Colour top(0xff343333), bottom(0xff19191b);
-            g.setColour(Colours::black);
-            g.fillRoundedRectangle(r.expanded(2), 5);
-            g.setGradientFill(ColourGradient(top, 0, r.getY(), bottom, 0, r.getBottom(), false));
-            g.fillRoundedRectangle(r, 4);
-            for (int k = 2; k < card.h - 2; k++) {
-                g.setColour(Colours::white.withAlpha(float(.012 + .011 * std::sin(k * 32.79))));
-                g.drawHorizontalLine(card.y + k, r.getX() + 2, r.getRight() - 2);
-            }
-            g.setColour(top.brighter(.4f));
-            g.drawRoundedRectangle(r.reduced(.6f), 4, 1);
+            g.setGradientFill(
+                ColourGradient(Colour(0x313b3835), 0, r.getY(), Colour(0x55060507), 0, r.getBottom(), false));
+            g.fillRect(r);
+            g.setColour(Colour(0xff0d0c0b));
+            g.drawRect(r, 1);
+            g.setColour(Colour(0x42ffffff));
+            g.drawHorizontalLine(card.y + 1, r.getX() + 1, r.getRight() - 1);
             Colour c = card.color;
-            text(card.text, card.x + 15, card.y + 7, card.w - 30, 26, 16, c, false);
+            text(card.text, card.x + 15, card.y + 7, card.w - 30, 26, 13, c, false);
             if (!page && card.y == 113) {
                 float x = card.x + card.w - 11, y = card.y + card.h - 11;
                 g.setColour(Colours::black);
@@ -1304,47 +1320,55 @@ struct Editor : AudioProcessorEditor, private Timer {
                 g.setColour(copper);
                 g.fillRect(x, 151, len, 2);
             }
-            auto scope = [&](int j, int core, int wave, int x, int y, int width, int height) {
-                float pw = value(j == 2 ? PwC : Width);
-                DigitalOsc preview;
-                Path curve;
-                for (int t = 0; t <= width - 12; t++) {
-                    float ph = wrap(.005f + t * 1.99f / (width - 12));
-                    float a = b == 4 ? preview.tick(value(DigA + j), ph, .001f, value(ShapeA + j))
-                                     : source(core, wave, ph, .00001f, pw, 0);
-                    float cy = y + height * .5f - height * .35f * clamp(a, -1.25f, 1.25f);
-                    if (!t)
-                        curve.startNewSubPath(x + 6, cy);
-                    else
-                        curve.lineTo(x + 6 + t, cy);
-                }
-                display(curve, x, y, width, height, enabled(OnA + j) ? copper : Colours::grey);
-            };
             if (b != 2) {
-                for (int j = 0; j < (b >= 3 ? 2 : 3); j++) {
-                    int y = 155 + 98 * j;
-                    text(String::charToString('A' + j), 30, y + 6, 54, 37, 28,
-                         enabled(OnA + j) ? cream : Colours::grey);
+                for (int j = 0; j < (b >= 3 ? 2 : 3); ++j) {
+                    int y = 155 + 84 * j;
+                    text("OSC " + String::charToString('A' + j), 31, y + 8, 53, 19, 12, cream);
+                    text("WAVE", 109, y + 8, 60, 19, 11.5f, cream);
+                    // A small waveform legend above the waveform selector.
                     int core = b == 3 ? 2 : b == 1 ? 0 : int(value(CoreA + j));
                     if (core == 3)
-                        core = value(CoreA);
-                    scope(j, core, int(value(j == 0 ? WaveA : j == 1 ? WaveB : WaveC)), 91, y + 8, 131, 38);
+                        core = int(value(CoreA));
+                    Path glyph;
+                    DigitalOsc preview;
+                    for (int k = 0; k <= 48; ++k) {
+                        float phase = wrap(.001f + 1.998f * k / 48);
+                        float a = b == 4 ? preview.tick(value(DigA + j), phase, .001f, value(ShapeA + j))
+                                         : source(core,
+                                                  int(value(j == 0   ? WaveA
+                                                            : j == 1 ? WaveB
+                                                                     : WaveC)),
+                                                  phase, .00001f, value(j == 2 ? PwC : Width), 0);
+                        float cy = y + 17 - 5 * clamp(a, -1.2f, 1.2f);
+                        if (!k)
+                            glyph.startNewSubPath(167, cy);
+                        else
+                            glyph.lineTo(167 + .5f * k, cy);
+                    }
+                    g.setColour(enabled(OnA + j) ? cream : Colours::grey);
+                    g.strokePath(glyph, PathStrokeType(1.4f));
                     if (j < 2)
-                        line(34, y + 95, 458, 1);
+                        line(34, y + 82, 458, 1);
                 }
             } else {
-                for (int j = 0; j < 2; j++) {
-                    int x = 35 + 237 * j;
-                    text(j ? "PULSE" : "SAW", x, 157, 134, 30, 16, copper, false);
-                    scope(j, 1, j, x, 199, 131, 75);
+                for (int j = 0; j < 2; ++j) {
+                    int y = 170 + j * 92;
+                    Path wave;
+                    wave.startNewSubPath(57, y + 10);
+                    if (j) {
+                        wave.lineTo(57, y);
+                        wave.lineTo(70, y);
+                        wave.lineTo(70, y + 10);
+                    } else
+                        wave.lineTo(70, y);
+                    wave.lineTo(70, y + 10);
+                    wave.lineTo(83, j ? y + 10 : y);
+                    g.setColour(cream);
+                    g.strokePath(wave, PathStrokeType(1.5f));
                 }
-                line(34, 288, 458, 1);
-                line(34, 399, 458, 1);
-                text("Sub range", 39, 404, 91, 37, 14, cream, false);
-                text("Single clock", 316, 404, 158, 37, 14, copper);
             }
-            line(525, 257, 210, 1);
-            line(659, 265, 1, 118);
+            if (!shownFilter && circuit)
+                text("Drive", 760, 356, 39, 22, 12, cream);
             for (int j = 0; j < 2; j++) {
                 int x = 35 + 533 * j;
                 auto norm = [&](int k) { return synth.state.getParameter(idFor(A + 4 * j + k))->getValue(); };
@@ -1362,20 +1386,20 @@ struct Editor : AudioProcessorEditor, private Timer {
                 float scale = 108.f / (attack + decay + release);
                 float peak = x + 16 + attack * scale, knee = peak + 10 + decay * scale, rest = knee + 27;
                 Path env;
-                env.startNewSubPath(x + 6, 575);
+                env.startNewSubPath(x + 6, 521);
                 auto drawStage = [&](int stage, float from, float to, float low, float high) {
                     for (int n = 1; n <= 48; n++) {
                         float t = n / 48.f, k = Envelope::curve(stage, style, t);
                         if (!calibrated && stage != 1)
                             k = std::exp(-(stage == 2 ? 3.f : 6.f) * t);
-                        env.lineTo(from + t * (to - from), 575 - 68 * (low + (high - low) * k));
+                        env.lineTo(from + t * (to - from), 521 - 54 * (low + (high - low) * k));
                     }
                 };
                 drawStage(1, x + 6, peak, 0, 1);
                 drawStage(2, peak, knee, sustain, 1);
-                env.lineTo(rest, 575 - 68 * sustain);
+                env.lineTo(rest, 521 - 54 * sustain);
                 drawStage(0, rest, x + 171, 0, sustain);
-                display(env, x, 499, 177, 84, copper);
+                display(env, x, 459, 177, 70, copper);
             }
         }
         if (page == 6) {
@@ -1428,12 +1452,14 @@ struct Editor : AudioProcessorEditor, private Timer {
             "reverb.",
             "Double-click a sound to load it. Save creates a user copy. Open file loads a portable .ember "
             "preset."};
-        text(page == 5 && !enabled(Bypass)
-                 ? "FX rack is off. Click FX OFF above or turn on an effect to hear the rack."
-             : page == 9 && !value(EchoEngine + spacePage)
-                 ? "Classic is selected. Use Effects for Classic controls or select a Soundings II engine here."
-                 : String(hints[page]),
-             22, 596, 1056, 27, 14, cream);
+        if (page)
+            text(
+                page == 5 && !enabled(Bypass)
+                    ? "FX rack is off. Click FX OFF above or turn on an effect to hear the rack."
+                : page == 9 && !value(EchoEngine + spacePage)
+                    ? "Classic is selected. Use Effects for Classic controls or select a Soundings II engine here."
+                    : String(hints[page]),
+                22, 596, 1056, 27, 14, cream);
     }
 };
 AudioProcessorEditor *Instrument::createEditor() {

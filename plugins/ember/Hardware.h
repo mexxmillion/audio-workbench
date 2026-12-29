@@ -2,7 +2,7 @@
 struct Hardware : LookAndFeel_V4 {
     int family;
     explicit Hardware(int model) : family(model) {}
-    Font getComboBoxFont(ComboBox &) override { return Font(FontOptions(14.f, Font::bold)); }
+    Font getComboBoxFont(ComboBox &) override { return Font(FontOptions(12.5f, Font::bold)); }
     void drawComboBox(Graphics &g, int w, int h, bool down, int, int, int, int, ComboBox &box) override {
         auto r = box.getLocalBounds().toFloat().reduced(1);
         g.setColour(Colour(0xff080809));
@@ -102,13 +102,14 @@ struct Hardware : LookAndFeel_V4 {
         return s.isVertical() ? 10 : LookAndFeel_V4::getSliderThumbRadius(s);
     }
     void drawLinearSlider(Graphics &g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle,
-                          Slider &) override {
+                          Slider &slider) override {
         float cx = x + w * .5f, span = std::min(29.f, w * .43f);
         bool juno = family == 1;
         for (int k = 0; k <= 10; k += (h < 60 ? 2 : 1)) {
             float len = k % 5 == 0 ? span : .77f * span;
             int yy = roundToInt(y + h * k * .1f);
-            g.setColour(cream.withAlpha(k % 5 == 0 ? .85f : .44f));
+            bool zero = k == 5 && slider.getMinimum() == -slider.getMaximum();
+            g.setColour(zero ? copper : cream.withAlpha(k % 5 == 0 ? .85f : .44f));
             g.drawHorizontalLine(yy, cx - len, cx - 6);
             g.drawHorizontalLine(yy, cx + 6, cx + len);
         }
