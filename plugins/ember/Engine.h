@@ -218,6 +218,7 @@ enum Param {
     VelocityPitch, KeyPitch, PressurePitch, WheelPitch,
     MixPitch, MixCut, MixLevel, MixWidth, MixPan, MonoTrigger, GlideMode, NotePriority,
     PitchRoute, CutRoute, LevelRoute, WidthRoute, PanRoute,
+    DirtModel, DirtHP, DirtBias, DirtShape, CrushBits, CrushHold, DirtMix, DirtTrim,
     Count
 };
 struct Spec {
@@ -551,7 +552,15 @@ inline constexpr Spec specs[] = {
     {"Cutoff source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
     {"Level source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
     {"Width source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
-    {"Pan source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"}};
+    {"Pan source mix",0,4,0,"Mix|LFO 1|LFO 2|Env 1|Env 2"},
+    {"Distortion mode",0,7,0,"Classic|Soft Clip|Hard Clip|Saturate|Tube|Fuzz|Bit Crush|Fold"},
+    {"Distortion low cut",0,900,0},
+    {"Distortion bias",-1,1,0},
+    {"Distortion shape",0,1,.35f},
+    {"Crush bits",2,16,8},
+    {"Crush hold",1,64,5},
+    {"Distortion mix",0,1,1},
+    {"Distortion trim",-24,6,0}};
 #undef DIRECT
 #undef SHAPES
 #undef CORE
@@ -1383,6 +1392,7 @@ struct Line {
     }
 };
 #include "Soundings.h"
+#include "Dirt.h"
 struct Effects {
     soundings::Processor<false> tide;
     soundings::Processor<true> moon;
@@ -1424,7 +1434,8 @@ struct Effects {
 
     struct Channel {
         Line chorus, delay, echo, pre, comb[6], ap[3];
-        float lp = 0, hp = 0, bass = 0, mid = 0, tone = 0, ph[6]{}, fb = 0, tape = 0, damper[6]{};
+        float lp = 0, hp = 0, bass = 0, mid = 0, ph[6]{}, fb = 0, tape = 0, damper[6]{};
+        DirtStage distortion;
     } ch[2];
     float sr = 44100, level = 0, cp = 0, pp = 0, wp = 0, dt = 0, et = 0;
     void init(float fs) {
@@ -1460,8 +1471,7 @@ struct Effects {
         for (int i = 0; i < 2; i++) {
             auto &c = ch[i];
             float &x = out[i];
-            c.tone += coef(p[Tone]) * (sat(x * (1 + 14 * p[Dirt])) - c.tone);
-            x += p[OnDirt] * p[Dirt] * (.62f * c.tone - x);
+            x = c.distortion.tick(x, p, sr, coef(p[DirtHP]), coef(p[Tone]), coef(12));
             c.bass += coef(190) * (x - c.bass);
             c.mid += coef(2900) * (x - c.mid);
             x += p[OnEQ] * (c.bass * db(p[Low]) + (c.mid - c.bass) * db(p[Mid]) + (x - c.mid) * db(p[High]) - x);
@@ -1708,7 +1718,7 @@ struct Engine {
     }
     void update() {
         for (int i = 0; i < Count; i++) {
-            bool discrete = specs[i].options || i == Oct || i == LSteps1 || i == LSteps2 || i == TuneA ||
+            bool discrete = i == CrushBits || i == CrushHold || specs[i].options || i == Oct || i == LSteps1 || i == LSteps2 || i == TuneA ||
                             i == TuneC || i == Tune || i == RatioA || i == RatioB || i == Bend;
             p[i] = discrete ? target[i] : p[i] + (target[i] - p[i]) * (1 - std::exp(-16.f / (.012f * sr)));
         }

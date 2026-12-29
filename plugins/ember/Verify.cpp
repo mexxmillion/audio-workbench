@@ -338,6 +338,19 @@ int main() {
             seen[i] |= c.button.isVisible() || c.knob.isVisible() || c.choice.isVisible();
         }
     };
+    ed.tabs[5].onClick();
+    for (int k = 0; k < 8; k++) {
+        CHECK(ed.dirtKeys[k].isVisible());
+        ed.dirtKeys[k].onClick();
+        CHECK(ed.value(DirtModel) == k && ed.enabled(OnDirt) && ed.enabled(Bypass));
+        CHECK(ed.controls[CrushBits].knob.isVisible() == (k == 6));
+        CHECK(ed.controls[DirtBias].knob.isVisible() == (k != 0 && k != 6));
+        seen[DirtModel] = true;
+        record();
+        if (k == 4)
+            snap("Distortion.png");
+    }
+    ed.tabs[0].onClick();
     ed.controls[Bank].choice.setSelectedId(5, sendNotificationSync);
     ed.controls[Mixer].choice.setSelectedId(6, sendNotificationSync);
     CHECK(ed.value(DigitalBank) == 1 && ed.value(BusModel) == 2);
@@ -398,6 +411,9 @@ int main() {
     ed.change(MixCut, 2.f);
     ed.change(CutRoute, 2);
     ed.change(MonoTrigger, 1);
+    ed.change(DirtModel, 6);
+    ed.change(CrushBits, 4);
+    ed.change(DirtMix, .73f);
     auto saved = bank.snapshot();
     bank.save.onClick();
     ed.timerCallback();
@@ -406,7 +422,14 @@ int main() {
     auto file = bank.library.back().file;
     CHECK(file.existsAsFile());
     auto doc = JSON::parse(file.loadFileAsString());
-    CHECK(int(doc["version"]) == 5);
+    CHECK(int(doc["version"]) == 6);
+    doc.getDynamicObject()->setProperty("version", 5);
+    for (int i = DirtModel; i < Count; i++)
+        doc["values"].getDynamicObject()->removeProperty(idFor(i));
+    auto v5 = folder.getChildFile("v5.json");
+    CHECK(v5.replaceWithText(JSON::toString(doc, false, 16)));
+    SoundEntry legacy5;
+    CHECK(bank.read(v5, legacy5) && legacy5.data[DirtModel] == 0 && legacy5.data[DirtMix] == 1);
     doc.getDynamicObject()->setProperty("version", 4);
     for (int i = MixPitch; i < Count; ++i)
         doc["values"].getDynamicObject()->removeProperty(idFor(i));

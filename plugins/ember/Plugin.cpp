@@ -22,6 +22,16 @@ static String labelFor(int i) {
            specs[i].name;
 }
 static String formatted(int i, float v) {
+    if (i == DirtHP)
+        return v < .01f ? "Off" : String(v, 1) + " Hz";
+    if (i == DirtTrim)
+        return String(v, 1) + " dB";
+    if (i == CrushBits)
+        return String(roundToInt(v)) + " bit";
+    if (i == CrushHold)
+        return "1 / " + String(roundToInt(v));
+    if (i > DirtModel)
+        return String(v * 100, 1) + "%";
     if (i == CrossL)
         return String(roundToInt((1 - v) * 100)) + " / " + String(roundToInt(v * 100));
     if (i == MixCut)
@@ -105,7 +115,8 @@ static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
         auto s = specs[i];
-        ParameterID id(idFor(i), i >= MixPitch        ? 8
+        ParameterID id(idFor(i), i >= DirtModel       ? 9
+                                 : i >= MixPitch      ? 8
                                  : i >= VelocityPitch ? 7
                                  : i >= PressureCut   ? 6
                                  : i >= PitchDepth    ? 5
@@ -117,14 +128,15 @@ static State::ParameterLayout layout() {
             l.add(std::make_unique<AudioParameterChoice>(
                 id, labelFor(i), StringArray::fromTokens(s.options, "|", ""), int(preset(0)[i])));
         else {
-            bool integer = i == LSteps1 || i == LSteps2 || i == Tune || i == TuneA || i == TuneC || i == RatioA ||
-                           i == RatioB || i == Tempo || i == Oct || i == Bend;
+            bool integer = i == CrushBits || i == CrushHold || i == LSteps1 || i == LSteps2 || i == Tune ||
+                           i == TuneA || i == TuneC || i == RatioA || i == RatioB || i == Tempo || i == Oct ||
+                           i == Bend;
             NormalisableRange<float> r(s.lo, s.hi, integer ? 1.f : 0.f);
             if (s.log)
                 r = NormalisableRange<float>(
                     s.lo, s.hi, [](float a, float b, float x) { return a * std::pow(b / a, x); },
                     [](float a, float b, float x) { return std::log(x / a) / std::log(b / a); });
-            if (i == Glide || i == Speed || i == Spin)
+            if (i == DirtHP || i == Glide || i == Speed || i == Spin)
                 r.skew = .45f;
             if ((i >= VelocityPitch && i <= MixPitch) || i == PitchDepth ||
                 (i >= Direct && i < OnA && (i - Direct) % 8 < 3)) {
@@ -450,6 +462,10 @@ struct Skin : Hardware {
             g.drawFittedText(b.getButtonText(), area, Justification::centredLeft, 1);
             return;
         }
+        if (b.getToggleState() && b.getProperties().contains("dirtKey")) {
+            g.setColour(copper);
+            g.fillRect(area.getCentreX()-17, 3, 34, 2);
+        }
         if (rocker)
             area.removeFromLeft(15);
         g.setColour(b.getToggleState() || hover ? cream : Colour(0xffccc4b9));
@@ -669,7 +685,14 @@ struct Editor : AudioProcessorEditor, private Timer {
     static Point<int> meterOrigin(int k) {
         return k == 0 ? Point<int>(353, 127) : Point<int>(34 + 533 * (k - 1), 516);
     }
-    TextButton routes[4];
+    TextButton routes[4], dirtKeys[8];
+    int shownDirt = -1;
+    void enableDirt() {
+        if (!enabled(OnDirt))
+            change(OnDirt, 1);
+        if (!enabled(Bypass))
+            change(Bypass, 0);
+    }
     TextButton tabs[11], stop{"Panic"}, prev{"<"}, next{">"}, init{"INIT"}, undo{"Undo Init"};
     struct Control {
         Label label;
@@ -789,6 +812,19 @@ struct Editor : AudioProcessorEditor, private Timer {
         : AudioProcessorEditor(s), synth(s), keyboard(s.keys, MidiKeyboardComponent::horizontalKeyboard),
           browser(s, folder) {
         setLookAndFeel(&skin);
+        auto modes = StringArray::fromTokens(specs[DirtModel].options, "|", "");
+        for (int k = 0; k < 8; k++) {
+            auto &key = dirtKeys[k];
+            addChildComponent(key);
+            key.getProperties().set("dirtKey", true);
+            key.setButtonText(modes[k].toUpperCase());
+            key.onClick = [this, k] {
+                change(DirtModel, k);
+                enableDirt();
+                timerCallback();
+                repaint();
+            };
+        }
         addChildComponent(spaceSelect);
         addChildComponent(program);
         spaceSelect.addItem("Echo", 1);
@@ -935,6 +971,8 @@ struct Editor : AudioProcessorEditor, private Timer {
                     };
                 if (c.sa)
                     c.knob.onDragStart = [this, i] {
+                        if (i == Dirt || i == Tone || i > DirtModel)
+                            enableDirt();
                         moving = i;
                         readout(i);
                         if (((i == PitchDepth && !value(PitchSource)) || i == WheelVib || i == Touch ||
@@ -1052,11 +1090,11 @@ struct Editor : AudioProcessorEditor, private Timer {
         }
         if (moving < 0 && bubble.isVisible() && juce::Time::getMillisecondCounterHiRes() >= hideAt)
             bubble.setVisible(false);
-        if (fxChoice != value(EchoEngine) + 2 * value(VerbEngine) || circuit != value(Cascade) ||
-            shownHP != value(HPMode) || shownBank != bankIndex() || shownMix != mixerIndex() ||
-            shownFilter != value(Model) || styles[0] != value(StyleA) || styles[1] != value(StyleF) ||
-            ltype[0] != value(Type1) || ltype[1] != value(Type2) || stripClock[0] != value(Clock1) ||
-            stripClock[1] != value(Clock2)) {
+        if (shownDirt != value(DirtModel) || fxChoice != value(EchoEngine) + 2 * value(VerbEngine) ||
+            circuit != value(Cascade) || shownHP != value(HPMode) || shownBank != bankIndex() ||
+            shownMix != mixerIndex() || shownFilter != value(Model) || styles[0] != value(StyleA) ||
+            styles[1] != value(StyleF) || ltype[0] != value(Type1) || ltype[1] != value(Type2) ||
+            stripClock[0] != value(Clock1) || stripClock[1] != value(Clock2)) {
             resized();
             repaint();
         }
@@ -1264,6 +1302,12 @@ struct Editor : AudioProcessorEditor, private Timer {
         modWheel.setBounds(70, 743, 46, 76);
         keyboard.setBounds(121, 743, 958, 76);
         fxChoice = int(value(EchoEngine) + 2 * value(VerbEngine));
+        shownDirt = int(value(DirtModel));
+        for (int k = 0; k < 8; k++) {
+            dirtKeys[k].setVisible(page == 5);
+            dirtKeys[k].setToggleState(shownDirt == k, dontSendNotification);
+            dirtKeys[k].setBounds(163 + k * 102, 119, 100, 30);
+        }
         shownBank = bankIndex();
         shownMix = mixerIndex();
         shownHP = int(value(HPMode));
@@ -1606,22 +1650,49 @@ struct Editor : AudioProcessorEditor, private Timer {
                                      value(VerbEngine) ? "MOONHALL II" : "REVERB",
                                      "MASTER"};
             int start[] = {Dirt, Low, Thresh, Chorus, Phase, Delay, Echo, Verb, HP, Bypass};
-            for (int j = 0; j < 9; j++) {
-                int x = 21 + (j % 3) * 355, y = 113 + (j / 3) * 162;
-                box(x, y, 348, 155, section[j]);
-                power(OnDirt + j, x + 274, y + 7);
-                int n = start[j + 1] - start[j], w = 336 / n;
+            box(21, 113, 1058, 155, section[0]);
+            power(OnDirt, 1005, 120);
+            const char *shapeLabel[] = {"",          "Ceiling cut", "Ceiling cut", "Density",
+                                        "Asymmetry", "Gate",        "Hold",        "Folds"};
+            const bool crush = shownDirt == 6;
+            int ids[] = {DirtHP,  Dirt,    crush ? CrushBits : DirtBias, crush ? CrushHold : DirtShape, Tone,
+                         DirtMix, DirtTrim};
+            const char *labels[] = {"Low cut", "Drive", crush ? "Bits" : "Bias", shapeLabel[shownDirt], "Tone",
+                                    "Mix",     "Trim"};
+            int slot = 0, spacing = 1036 / (shownDirt ? 7 : 5);
+            for (int k = 0; k < 7; k++) {
+                if (!shownDirt && (k == 2 || k == 3))
+                    continue;
+                put(ids[k], 32 + slot++ * spacing, 153, spacing, 106, labels[k], OnDirt);
+            }
+            for (int j = 1; j < 9; j++) {
+                int col = (j - 1) % 4;
+                int x = 21 + col * 266, y = 275 + ((j - 1) / 4) * 162;
+                int width = 259;
+                if (j == 3)
+                    width -= 44;
+                if (j == 4) {
+                    x -= 44;
+                    width += 44;
+                }
+                if (j == 5) width += 38;
+                if (j == 6 || j == 7) x += 38;
+                if (j == 8) { x += 38; width -= 38; }
+                box(x, y, width, 155, section[j]);
+                power(OnDirt + j, x + width - 70, y + 7);
+                int n = start[j + 1] - start[j], w = (width - 12) / n;
+                if (j == 5) w = 64;
                 for (int i = 0; i < n; i++) {
                     int idx = start[j] + i;
                     if (j == 6 && value(EchoEngine))
                         idx = TideEchoIIIds[i == 3 ? 7 : i];
                     if (j == 7 && value(VerbEngine))
                         idx = MoonHallIIIds[i == 1 ? 2 : i == 2 ? 18 : i];
-                    put(idx, x + 6 + i * w, y + 40, w, 106,
+                    put(idx, x + 6 + i * w, y + 40, idx == DSync ? 93 : w, 106,
                         idx == TideTime                                                               ? "Time"
                         : idx == MoonDamp                                                             ? "Damp Hz"
                         : idx == DSync                                                                ? "Sync"
-                        : idx == Dirt                                                                 ? "Drive"
+                        : idx == Feed                                                                 ? "Fdbk"
                         : idx == Phase || idx == Chorus || idx == Verb || idx == Delay || idx == Echo ? "Mix"
                                                                                                       : "",
                         OnDirt + j);

@@ -1,4 +1,4 @@
-# Ember 1.12.0
+# Ember 1.13.0
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
@@ -34,7 +34,21 @@ On Sound, use Pitch mod below the AMP graph or open Voice for a larger version o
 
 Drag the J mixer noise fader vertically. It moves relative to the starting level, with the first half of travel covering 0–25%. Only the gesture changes. Saved levels and host automation retain the same gain mapping.
 
-Version 1.8 patches and sessions load with zero pitch depth. Ember 1.12 reads preset formats 1–4 with the new modulation depths at zero. New .ember files use format 5 and need Ember 1.12 or later.
+Version 1.8 patches and sessions load with zero pitch depth. Ember 1.13 reads formats 1–5 using Classic distortion and neutral additional controls. Formats before 5 default the modulation mix depths to zero. New .ember files use format 6 and need Ember 1.13 or later.
+
+## Distortion
+
+Open Effects and press a mode key to enable distortion and the rack. Switching modes crossfades over 5 ms. Low Cut removes bass from the wet input, Tone rolls off highs after distortion, Mix blends with dry, and Trim adjusts the whole stage. Use Trim to match bypass volume.
+
+- Classic retains the original relationship between Drive and wet level.
+- Soft Clip rounds peaks. Hard Clip flattens them. Raise Ceiling Cut to lower the clipping threshold.
+- Saturate compresses peaks progressively with Density. Tube uses separate gain curves for each polarity controlled by Asymmetry.
+- Fuzz has a Gate for cutting off quieter tails. Fold bends peaks back toward zero repeatedly.
+- Bit Crush sets resolution from 2 to 16 bits and holds each sample for 1 to 64 input frames. Try 6 bits and Hold at 1 / 8.
+
+Bias shifts the input on all five nonlinear analog-style modes and Fold. The Shape automation parameter is shared by Ceiling Cut, Density, Asymmetry, Gate and Folds. Bit Crush keeps its own Bits and Hold settings.
+
+Run `clang++ -std=c++17 -O3 DirtTest.cpp -o dirttest && ./dirttest` to compare Classic with the original formula and check all modes at three sample rates.
 
 ## Presets
 
