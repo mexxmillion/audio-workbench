@@ -244,7 +244,9 @@ struct Spec {
 #define DIRECT                                                                                                    \
     {"Pitch A", -12, 12, 0}, {"Pitch B", -12, 12, 0}, {"Pitch C", -12, 12, 0}, {"Width", -1, 1, 0},               \
         {"Cutoff", -6, 6, 0}, {"Resonance", -1, 1, 0}, {"Sub", -1, 1, 0}, {"Noise", -1, 1, 0}
-// Old LFO clock indices stay stable. Durations are in quarter notes.
+// Storage indices remain stable. The editor derives dial order from quarter-note durations.
+constexpr float arpBeats[] = {2,1,.5f,.25f,.125f,1.f/3,1.f/6,3,4.f/3,1.5f,2.f/3,.75f,.375f,.1875f,1.f/12};
+constexpr const char *arpOptions = "1/2|1/4|1/8|1/16|1/32|1/8 T|1/16 T|1/2 D|1/2 T|1/4 D|1/4 T|1/8 D|1/16 D|1/32 D|1/32 T";
 constexpr float cycleBeats[] = {1,.25f,.5f,1,4,8,.125f,1.f/3,.75f,2.f/3,1.5f,2,3,16,32};
 constexpr const char *clockOptions = "Hz|1/16|1/8|1/4|1 bar|2 bars|1/32|1/8 T|1/8 D|1/4 T|1/4 D|1/2|1/2 D|4 bars|8 bars";
 constexpr float timeBeats[] = {0,.25f,.5f,.75f,1,2,.125f,1.f/3,2.f/3,1.5f};
@@ -289,7 +291,7 @@ inline constexpr Spec specs[] = {
     {"Pan", -1, 1, 0},
     {"Output", -36, 6, -6},
     {"Pattern", 0, 5, 0, "Off|Up|Down|Up/down|Random|As played"},
-    {"Division", 0, 6, 3, "1/2|1/4|1/8|1/16|1/32|1/8 T|1/16 T"},
+    {"Division", 0, 14, 3, arpOptions},
     {"Octaves", 1, 4, 2},
     {"Gate", .05, .99, .64},
     {"Swing", 0, .48, 0},
@@ -1783,8 +1785,7 @@ struct Engine {
         while (playing > 127)
             playing -= 12;
         start(playing, held[base]);
-        float beats[] = {2, 1, .5, .25, .125, 1.f / 3, 1.f / 6};
-        double len = sr * 60 / tempo * beats[int(p[Rate])] * (1 + (step % 2 ? -1 : 1) * p[Swing]);
+        double len = sr * 60 / tempo * arpBeats[int(p[Rate])] * (1 + (step % 2 ? -1 : 1) * p[Swing]);
         until = step == 0 ? len : until + len;
         off = len * p[Gate];
         step++;

@@ -135,6 +135,54 @@ static String formatted(int i, float v) {
         return String(v, 0);
     return String(v * 100, 0) + "%";
 }
+// The host and preset use stable choice IDs. The panel uses time-ordered detents.
+// Free timing is selected by the Sync key, outside the musical range of the dial.
+struct DivisionDial : private Slider::Listener {
+    int id;
+    Slider &dial;
+    std::vector<int> order;
+    ParameterAttachment binding;
+    bool dragging = false;
+
+    DivisionDial(int param, Slider &slider, RangedAudioParameter &parameter)
+        : id(param), dial(slider),
+          binding(parameter, [this](float v) { dial.setValue(position(roundToInt(v)), dontSendNotification); }) {
+        const bool duration = id == DSync || id == EchoSync || id == PreSync;
+        auto beats = id == Rate ? arpBeats : duration ? timeBeats : cycleBeats;
+        for (int k = id == Rate ? 0 : 1; k <= int(specs[id].hi); ++k)
+            order.push_back(k);
+        std::sort(order.begin(), order.end(),
+                  [&](int a, int b) { return duration ? beats[a] < beats[b] : beats[a] > beats[b]; });
+        dial.setRange(0, int(order.size()) - 1, 1);
+        dial.textFromValueFunction = [this](double v) { return formatted(id, choice(v)); };
+        dial.setMouseDragSensitivity(230);
+        dial.addListener(this);
+        binding.sendInitialUpdate();
+        dial.updateText();
+    }
+    ~DivisionDial() override { dial.removeListener(this); }
+    int position(int code) const {
+        auto found = std::find(order.begin(), order.end(), code);
+        return found == order.end() ? 0 : int(found - order.begin());
+    }
+    int choice(double pos) const { return order[size_t(jlimit(0, int(order.size()) - 1, roundToInt(pos)))]; }
+    void sliderDragStarted(Slider *) override {
+        dragging = true;
+        binding.beginGesture();
+    }
+    void sliderValueChanged(Slider *) override {
+        float v = float(choice(dial.getValue()));
+        if (dragging)
+            binding.setValueAsPartOfGesture(v);
+        else
+            binding.setValueAsCompleteGesture(v);
+    }
+    void sliderDragEnded(Slider *) override {
+        binding.endGesture();
+        dragging = false;
+    }
+};
+
 static State::ParameterLayout layout() {
     State::ParameterLayout l;
     for (int i = 0; i < Count; i++) {
@@ -799,6 +847,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         OwnedArray<TextButton> otherKeys;
         TextButton &key(int k) { return k == 0 ? button : *otherKeys[k - 1]; }
         std::unique_ptr<State::SliderAttachment> sa;
+        std::unique_ptr<DivisionDial> division;
         std::unique_ptr<State::ComboBoxAttachment> ca;
         int gate = -1;
     };
@@ -828,14 +877,21 @@ struct Editor : AudioProcessorEditor, private Timer {
     void readout(int i) {
         auto &k = controls[i].knob;
         auto r = k.getBounds();
-        bubble.name = labelFor(i);
+        bubble.name = i == Rate ? "Division  /  before swing" : labelFor(i);
         if (i >= A && i <= FR)
             bubble.name = String(i >= FA ? "Filter" : "Amp") + " " +
                           StringArray{"Attack", "Decay", "Sustain", "Release"}[(i - A) % 4];
         if (i >= Direct && i < OnA)
             bubble.name =
                 StringArray{"Amp env", "Filter env", "LFO 1", "LFO 2"}[(i - Direct) / 8] + " to " + specs[i].name;
-        bubble.amount = formatted(i, float(k.getValue()));
+        bubble.amount =
+            controls[i].division ? k.getTextFromValue(k.getValue()) : formatted(i, float(k.getValue()));
+        if (i == Rate) {
+            float host = synth.lfoHistory.host.load();
+            float bpm = value(Sync) && host > 0 ? jlimit(40.f, 400.f, host) : value(Tempo);
+            float ms = 60000.f * arpBeats[controls[i].division->choice(k.getValue())] / bpm;
+            bubble.amount += "   " + String(ms, 1) + " ms";
+        }
         bubble.setBounds(jlimit(15, getWidth() - 211, r.getCentreX() - 98),
                          r.getY() > 86 ? r.getY() - 82 : r.getBottom() + 3, 196, 59);
         bubble.setVisible(true);
@@ -1122,22 +1178,33 @@ struct Editor : AudioProcessorEditor, private Timer {
                 c.knob.setTextBoxStyle(Slider::TextBoxBelow, true, 80, 17);
                 c.knob.setColour(Slider::rotarySliderFillColourId,
                                  (i >= Direct && i < OnA) || i >= KeyMap ? sage : copper);
-                c.sa = std::make_unique<State::SliderAttachment>(s.state, idFor(i), c.knob);
+                if (steppedDial(i) && i != Arp)
+                    c.division = std::make_unique<DivisionDial>(i, c.knob, *s.state.getParameter(idFor(i)));
+                else
+                    c.sa = std::make_unique<State::SliderAttachment>(s.state, idFor(i), c.knob);
                 if (steppedDial(i)) {
                     c.knob.getProperties().set("detents", true);
-                    c.knob.textFromValueFunction = [i](double v) { return formatted(i, float(v)); };
+                    if (!c.division)
+                        c.knob.textFromValueFunction = [i](double v) { return formatted(i, float(v)); };
                     c.knob.updateText();
                 }
                 if (i == Gain) {
                     c.knob.textFromValueFunction = [](double v) { return "OUT " + String(v, 1) + "dB"; };
                     c.knob.updateText();
                 }
-                c.knob.setMouseDragSensitivity(
-                    (i >= VelocityPitch && i <= MixPitch) || i == PitchDepth || i == PitchEnv ? 270 : 175);
-                c.knob.setDoubleClickReturnValue(true, preset(9)[i]);
+                if (!c.division)
+                    c.knob.setMouseDragSensitivity(
+                        (i >= VelocityPitch && i <= MixPitch) || i == PitchDepth || i == PitchEnv ? 270 : 175);
+                if (c.division) {
+                    int code = int(preset(9)[i]);
+                    if (!code && i != Rate)
+                        code = (i == EchoSync || i == PreSync) ? 2 : 3;
+                    c.knob.setDoubleClickReturnValue(true, c.division->position(code));
+                } else
+                    c.knob.setDoubleClickReturnValue(true, preset(9)[i]);
             }
-            if (c.ca || c.sa) {
-                if (c.sa)
+            if (c.ca || c.sa || c.division) {
+                if (c.sa || c.division)
                     c.knob.onDragEnd = [this, i] {
                         if (moving == i) {
                             readout(i);
@@ -1145,7 +1212,7 @@ struct Editor : AudioProcessorEditor, private Timer {
                             hideAt = juce::Time::getMillisecondCounterHiRes() + 650;
                         }
                     };
-                if (c.sa)
+                if (c.sa || c.division)
                     c.knob.onDragStart = [this, i] {
                         if (i == Dirt || i == Tone || (i > DirtModel && i <= DirtTrim))
                             enableDirt();
@@ -1411,7 +1478,7 @@ struct Editor : AudioProcessorEditor, private Timer {
         int family = i == Gain ? 0 : familyAt(x, y);
         c.knob.setLookAndFeel(skins[family]);
         c.choice.setLookAndFeel(skins[family]);
-        if (c.sa) {
+        if (c.sa || c.division) {
             bool linear =
                 (!page &&
                  ((family == 1 && (i == LevelA || i == LevelB || i == Width || i == JDepth || i == Sub ||

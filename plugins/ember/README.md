@@ -1,4 +1,4 @@
-# Ember 1.18.1
+# Ember 1.18.2
 
 A 12-voice hybrid synth with independent oscillator, mixer, filter, envelope and effects modules. The Mac build targets AU, VST3 and standalone. The plugin codes and existing parameter IDs are unchanged.
 
@@ -15,6 +15,14 @@ Open **Effects → Chorus**. Pressing a circuit key enables the chorus and the F
 The three J modes share a Tone control. Their free-running modulation rates are 0.513, 0.863 and 9.75 Hz, based on [Juno-60 measurements](https://github.com/pendragon-andyh/Juno60/blob/master/Chorus/README.md). CE uses a triangular modulation signal inspired by the [CE-2 circuit](https://anasounds.com/working-analog-chorus-effect-boss-ce2/). These are original DSP interpretations with filtered, saturating delay lines. Changes crossfade over 18 ms.
 
 Run `clang++ -std=c++17 -O3 ChorusTest.cpp -o chorustest && ./chorustest` to check stereo width, bypass and rapid switching.
+
+## Arpeggiator timing
+
+On Arp & LFO, turn Division clockwise for faster steps. Straight, dotted and triplet values share one scale ordered by duration. Drag the knob to see the base interval in milliseconds at the current tempo. Swing alternates longer and shorter steps around this interval.
+
+At 120 BPM, a quarter note takes 500 ms. Next clockwise comes a dotted eighth at 375 ms, then a quarter-note triplet at 333.3 ms and an eighth at 250 ms.
+
+Synced modulation rates also speed up clockwise. Delay and pre-delay time increase clockwise. Use the Sync key to return to free timing. Ember preserves existing division IDs, so the host's own list may follow the original storage order. Check normalized arp Division automation when opening older sessions because the arp now has 15 choices. New dotted and triplet choices require 1.18.2 or later.
 
 ## Beat sync and Chaos
 

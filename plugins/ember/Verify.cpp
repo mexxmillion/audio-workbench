@@ -297,6 +297,32 @@ int main() {
             }
             group.key(savedIndex).onClick();
         }
+        for (int id : {Rate, Clock1, Clock2, Clock3, DSync, ChorusSync, PhaserSync, EchoSync, PreSync, WowSync,
+                       TideModSync, MoonModSync}) {
+            auto &ctl = ed.controls[id];
+            auto &dial = ctl.knob;
+            float saved = ed.value(id);
+            bool ascending = id == DSync || id == EchoSync || id == PreSync;
+            float previous = ascending ? 0 : 100;
+            auto durations = id == Rate ? arpBeats : ascending ? timeBeats : cycleBeats;
+            for (int k = 0; k <= int(dial.getMaximum()); ++k) {
+                int index = ctl.division->choice(k);
+                ed.change(id, index);
+                CHECK(dial.getValue() == k);
+                CHECK(dial.getTextFromValue(k) == formatted(id, index));
+                CHECK(ascending ? durations[index] > previous : durations[index] < previous);
+                previous = durations[index];
+            }
+            ed.change(id, saved);
+        }
+        ed.timerCallback();
+        auto &arpDial = ed.controls[Rate].knob;
+        ed.change(Rate, 11);
+        arpDial.onDragStart();
+        CHECK(ed.bubble.amount.startsWith("1/8 D"));
+        snap("Division.png");
+        arpDial.onDragEnd();
+        ed.change(Rate, 3);
         for (int id : {Arp, Rate, Clock1, Clock2, Clock3}) {
             bool tempoDial = id == Clock1 || id == Clock2 || id == Clock3;
             if (tempoDial && !ed.value(id))
@@ -304,7 +330,8 @@ int main() {
             auto &dial = ed.controls[id].knob;
             auto original = ed.value(id);
             CHECK(dial.isVisible() && dial.getInterval() == 1);
-            dial.setValue(2, sendNotificationSync);
+            auto *division = ed.controls[id].division.get();
+            dial.setValue(division ? division->position(2) : 2, sendNotificationSync);
             ed.timerCallback();
             CHECK(ed.value(id) == 2);
             if (id == Clock3)
@@ -316,7 +343,7 @@ int main() {
                 CHECK(ed.value(id) == 2);
                 ed.beatKey(id).onClick();
             } else
-                dial.setValue(original, sendNotificationSync);
+                dial.setValue(division ? division->position(int(original)) : original, sendNotificationSync);
             ed.timerCallback();
         }
         for (int id : {Type1, Type2, Wave3})

@@ -40,6 +40,29 @@ int main() {
                 assert(std::abs(seconds - 30.f / bpm) < .001);
         }
     }
+    // At 120 BPM each quarter lasts 24000 samples. Measure successive note starts.
+    const int intervals[] = {48000, 24000, 12000, 6000,  3000, 8000, 4000, 72000,
+                             32000, 36000, 16000, 18000, 9000, 4500, 2000};
+    static_assert(std::size(intervals) == std::size(arpBeats));
+    Engine arp;
+    arp.prepare(48000);
+    for (int i = 0; i < int(std::size(intervals)); ++i) {
+        arp.target = preset(9);
+        arp.target[Arp] = arp.target[OnArp] = 1;
+        arp.target[Rate] = float(i);
+        arp.target[Swing] = 0;
+        arp.panic();
+        arp.syncPatch();
+        arp.note(60, 1);
+        arp.arp(120);
+        int step = arp.step, count = 0;
+        while (arp.step == step && count < 80000) {
+            arp.arp(120);
+            ++count;
+        }
+        assert(std::abs(count - intervals[i]) <= 1);
+    }
+    puts("All 15 arp step lengths passed.");
     Chaos a, b, c;
     float last = 0, lastSmooth = 0, variation = 0, smoothed = 0, difference = 0;
     for (int n = 0; n < 48000; ++n) {
