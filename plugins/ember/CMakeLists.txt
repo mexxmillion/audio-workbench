@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Ember VERSION 1.13.0 LANGUAGES C CXX)
+project(Ember VERSION 1.13.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(JUCE_DIR "" CACHE PATH "JUCE source")
 add_subdirectory("${JUCE_DIR}" JUCE)

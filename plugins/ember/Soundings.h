@@ -103,7 +103,30 @@ template <bool VERB> struct Processor {
             pulse -= std::floor(pulse);
         }
     }
-    void tick(float *data, const float *p, double bpm) {
+    float p[N]{};
+    float threshold, attack, release, s, rel, low, high, lo, hi, shelf, bw, drive, ca, sa, swell;
+    void configure(const float *params) {
+        std::copy_n(params, N, p);
+        int color = p[11];
+        threshold = dbGain(p[24]);
+        attack = 1 - expf(-4605 / (sr * p[26]));
+        release = 1 - expf(-4605 / (sr * p[27]));
+        s = 1 - expf(-70 / sr);
+        rel = expf(-6 / sr);
+        low = 1 - expf(-6.283185f * p[4] / sr);
+        high = 1 - expf(-6.283185f * p[5] / sr);
+        lo = coef(p[16], sr);
+        hi = coef(p[18], sr);
+        shelf = dbGain(p[19]);
+        constexpr float cut[] = {VERB ? 8200.f : 7500.f, VERB ? 12800.f : 3500.f, 20000, 9300, 14300, 5100};
+        bw = coef(cut[color], sr);
+        constexpr float gain[] = {1.45f, 1.f, 0, 0, 2.45f, 1.9f};
+        drive = gain[color] + p[VERB ? 22 : 6] * .038f;
+        ca = cosf(p[20] * .007854f);
+        sa = sinf(p[20] * .007854f);
+        swell = p[23] > 0 ? 1 - expf(-4000 / (sr * p[23])) : 1;
+    }
+    void tick(float *data, double bpm) {
         int mode = p[10], color = p[11], gm = p[13];
         float time = p[1];
 
@@ -115,16 +138,6 @@ template <bool VERB> struct Processor {
             time = ms(12, time);
         int holdSamples = int(.001 * sr * ms(14, p[25]));
         double period = .001 * sr * ms(15, p[30]);
-        float threshold = dbGain(p[24]), attack = 1 - expf(-4605 / (sr * p[26])),
-              release = 1 - expf(-4605 / (sr * p[27]));
-        float s = 1 - expf(-70 / sr), rel = expf(-6 / sr);
-        float low = 1 - expf(-6.283185f * p[4] / sr), high = 1 - expf(-6.283185f * p[5] / sr);
-        float lo = coef(p[16], sr), hi = coef(p[18], sr), shelf = dbGain(p[19]);
-        float cut[] = {VERB ? 8200.f : 7500.f, VERB ? 12800.f : 3500.f, 20000, 9300, 14300, 5100};
-        float bw = coef(cut[color], sr), gain[] = {1.45f, 1.f, 0, 0, 2.45f, 1.9f};
-        float drive = gain[color] + p[VERB ? 22 : 6] * .038f;
-        float ca = cosf(p[20] * .007854f), sa = sinf(p[20] * .007854f);
-        float swell = p[23] > 0 ? 1 - expf(-4000 / (sr * p[23])) : 1;
         if (fresh) {
             std::copy(p, p + N, a);
             timing = time;

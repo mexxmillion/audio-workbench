@@ -128,10 +128,7 @@ static State::ParameterLayout layout() {
             l.add(std::make_unique<AudioParameterChoice>(
                 id, labelFor(i), StringArray::fromTokens(s.options, "|", ""), int(preset(0)[i])));
         else {
-            bool integer = i == CrushBits || i == CrushHold || i == LSteps1 || i == LSteps2 || i == Tune ||
-                           i == TuneA || i == TuneC || i == RatioA || i == RatioB || i == Tempo || i == Oct ||
-                           i == Bend;
-            NormalisableRange<float> r(s.lo, s.hi, integer ? 1.f : 0.f);
+            NormalisableRange<float> r(s.lo, s.hi, integerControl(i) ? 1.f : 0.f);
             if (s.log)
                 r = NormalisableRange<float>(
                     s.lo, s.hi, [](float a, float b, float x) { return a * std::pow(b / a, x); },

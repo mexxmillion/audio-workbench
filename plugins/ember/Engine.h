@@ -567,6 +567,10 @@ inline constexpr Spec specs[] = {
 static_assert(sizeof(specs) / sizeof(Spec) == Count);
 #undef ROUTE
 using Patch = std::array<float, Count>;
+inline constexpr bool integerControl(int i) {
+    return i == CrushBits || i == CrushHold || i == LSteps1 || i == LSteps2 || i == Tune ||
+           i == TuneA || i == TuneC || i == RatioA || i == RatioB || i == Tempo || i == Oct || i == Bend;
+}
 // Native parameter order and factory values from Soundings II.
 inline constexpr int TideEchoIIIds[] = {Echo,           TideTime,       TideFeedback,   TideFirst + 0,
                                         TideFirst + 1,  TideFirst + 2,  TideFirst + 3,  Wow,
@@ -1088,45 +1092,39 @@ inline float timerStep(float dt, float rate) {
     return clock / (rate * clamp(std::round(clock / (dt * rate)), 1.f, 65535.f));
 }
 inline float source(int core, int w, float t, float dt, float pw, float bias) {
-    float ramp = osc(t, dt, 0, pw), tri = osc(t, dt, 2, pw);
-    if (w == 5)
-        pw = .5f;
-    if (w == 6)
-        pw = .33333f;
-    if (w == 7)
-        pw = .16f;
-    float pulse = osc(t, dt, 1, pw);
-    if (core == 0) {
-        // Approximate capacitor curvature and asymmetric transistor waveshaping.
-        ramp += .066f * (.3333f - ramp * ramp);
-        tri = sat(1.04f * tri + .036f * bias) * 1.19f - .032f * bias;
-        pulse = sat(1.6f * pulse + .06f) * .92f;
-    } else if (core == 1) {
-        float cv = .99f + .012f * bias;
-        ramp *= cv;
-        pulse = osc(t, dt, 1, clamp(1 - pw, .05f, .95f)) * (-.94f);
-    } else {
-        // Fold the falling side of the triangle to form a ramp, with a small crossover error.
+    // Render only the waveforms used by this switch position.
+    auto triangle = [&] {
+        float tri = osc(t, dt, 2, pw);
+        if (core == 0)
+            return sat(1.04f * tri + .036f * bias) * 1.19f - .032f * bias;
+        return core == 1 ? tri : tri * .94f;
+    };
+    auto saw = [&] {
+        if (core == 0) {
+            float ramp = osc(t, dt, 0, pw);
+            return ramp + .066f * (.3333f - ramp * ramp);
+        }
+        if (core == 1)
+            return osc(t, dt, 0, pw) * (.99f + .012f * bias);
+        float tri = osc(t, dt, 2, pw);
         float folded = t < .5f ? .5f * (tri - 1) : .5f * (1 - tri);
-        ramp = folded - blep(t, dt) + .019f * (1 - std::abs(tri)) - .0095f;
-        pulse *= 1.08f;
-        tri *= .94f;
-    }
+        return folded - blep(t, dt) + .019f * (1 - std::abs(tri)) - .0095f;
+    };
+    auto pulse = [&] {
+        float width = w == 5 ? .5f : w == 6 ? .33333f : w == 7 ? .16f : pw;
+        if (core == 1)
+            return osc(t, dt, 1, clamp(1 - width, .05f, .95f)) * (-.94f);
+        float wave = osc(t, dt, 1, width);
+        return core == 0 ? sat(1.6f * wave + .06f) * .92f : wave * 1.08f;
+    };
     switch (w) {
-    case 0:
-        return ramp;
-    case 2:
-        return tri;
-    case 3:
-        return osc(t, dt, 3, pw);
-    case 4:
-        return .67f * tri + .54f * ramp;
-    case 8:
-        return .71f * (ramp + pulse);
-    case 9:
-        return -ramp;
-    default:
-        return pulse;
+    case 0: return saw();
+    case 2: return triangle();
+    case 3: return osc(t, dt, 3, pw);
+    case 4: return .67f * triangle() + .54f * saw();
+    case 8: return .71f * (saw() + pulse());
+    case 9: return -saw();
+    default: return pulse();
     }
 }
 struct Envelope {
@@ -1255,6 +1253,9 @@ struct Filter {
                     next[j] = 2 * y - z[j];
                 }
             }
+            // With no resonance the predicted input is already exact.
+            if (k == 0 || n == 2)
+                break;
             float err = type == 1 ? .65f * x - y : -y;
             float scale = type == 1 ? 1.5f : type == 2 ? .83f : 0.f;
             float fb = scale ? sat(err * scale) : 0.f;
@@ -1298,6 +1299,8 @@ struct CascadeFilter {
                 y[i] = z[i] + a[i] * sat(d * scale) / scale;
                 prev = y[i];
             }
+            if (k == 0 || pass == 1)
+                break;
             v += (input - k * y[3] - v) / (1 + k * product);
         }
         for (int i = 0; i < 4; i++)
@@ -1366,193 +1369,18 @@ struct Voice {
     float busLow = 0, deepSub = 0, pc = 0, pink[3]{}, smooth[2]{}, ms = 0, prev = 0, hp = 0, lag[3]{},
           syncTail = 0, div[3]{}, slew[2]{};
     float velocity = 0, random = 0, pitch = 0, pa = 0, pb = 0, ps = 0, slow = 0, lfo[2]{}, hold[2]{}, fade = 0;
+    bool needsEnvelopeUpdate = true;
+    float rates[2][4]{}, speed[2]{};
     Envelope amp, filter;
     Filter f;
 };
-struct Line {
-    std::vector<float> data;
-    int i = 0;
-    void init(int n) {
-        data.assign(n + 3, 0);
-        i = 0;
-    }
-    float read(float n) {
-        float pos = i - clamp(n, 1.f, float(data.size() - 2));
-        if (pos < 0)
-            pos += data.size();
-        int j = int(pos);
-        if (j >= int(data.size()))
-            return data[0];
-        return data[j] + (pos - j) * (data[j + 1 == data.size() ? 0 : j + 1] - data[j]);
-    }
-    void push(float x) {
-        data[i] = x;
-        if (++i == int(data.size()))
-            i = 0;
-    }
-};
-#include "Soundings.h"
-#include "Dirt.h"
-struct Effects {
-    soundings::Processor<false> tide;
-    soundings::Processor<true> moon;
-    bool active[2]{};
-    void hostPosition(double ppq, const Patch &p) {
-        tide.align(ppq, int(p[TideEchoIIIds[15]]));
-        moon.align(ppq, int(p[MoonHallIIIds[15]]));
-    }
-    void clearSpace() {
-        tide.reset();
-        moon.reset();
-        active[0] = active[1] = false;
-    }
-    void space(float *out, const Patch &p, float bpm, int kind) {
-        float amount = p[OnEcho + kind] * (1 - p[Bypass]);
-        if (amount <= 0 || !p[EchoEngine + kind]) {
-            if (active[kind]) {
-                if (kind)
-                    moon.reset();
-                else
-                    tide.reset();
-                active[kind] = false;
-            }
-            return;
-        }
-        active[kind] = true;
-        float params[32], pair[] = {out[0], out[1]};
-        for (int i = 0; i < 32; i++) {
-            int id = kind ? MoonHallIIIds[i] : TideEchoIIIds[i];
-            params[i] = spaceNative(id, p[id]);
-        }
-        if (kind)
-            moon.tick(pair, params, bpm);
-        else
-            tide.tick(pair, params, bpm);
-        for (int i = 0; i < 2; i++)
-            out[i] += amount * (pair[i] - out[i]);
-    }
-
-    struct Channel {
-        Line chorus, delay, echo, pre, comb[6], ap[3];
-        float lp = 0, hp = 0, bass = 0, mid = 0, ph[6]{}, fb = 0, tape = 0, damper[6]{};
-        DirtStage distortion;
-    } ch[2];
-    float sr = 44100, level = 0, cp = 0, pp = 0, wp = 0, dt = 0, et = 0;
-    void init(float fs) {
-        tide.init(fs);
-        moon.init(fs);
-        active[0] = active[1] = false;
-        sr = fs;
-        level = cp = pp = wp = dt = et = 0;
-        for (auto &c : ch) {
-            c = Channel{};
-            c.chorus.init(sr * .05);
-            c.delay.init(sr * 3.1);
-            c.echo.init(sr * 1.6);
-            c.pre.init(sr * .21);
-            for (auto &l : c.comb)
-                l.init(sr * .052);
-            for (auto &l : c.ap)
-                l.init(sr * .015);
-        }
-    }
-    void tick(float *out, const Patch &p, float bpm) {
-        auto coef = [&](float hz) { return 1 - std::exp(-float(tau) * hz / sr); };
-        auto db = [](float d) { return std::exp2(d / 6.0206f); };
-        cp = wrap(cp + p[Speed] / sr);
-        pp = wrap(pp + p[Spin] / sr);
-        wp = wrap(wp + .49f / sr);
-        float beats[] = {0, .25, .5, .75, 1, 2};
-        float d = p[DSync] ? beats[int(p[DSync])] * 60 / bpm : p[Time];
-        dt = dt ? dt + .0006f * (d - dt) : d;
-        et = et ? et + .0003f * (p[Age] - et) : p[Age];
-        float taps[] = {ch[0].delay.read(dt * sr), ch[1].delay.read(dt * sr)};
-        float dry[] = {out[0], out[1]};
-        for (int i = 0; i < 2; i++) {
-            auto &c = ch[i];
-            float &x = out[i];
-            x = c.distortion.tick(x, p, sr, coef(p[DirtHP]), coef(p[Tone]), coef(12));
-            c.bass += coef(190) * (x - c.bass);
-            c.mid += coef(2900) * (x - c.mid);
-            x += p[OnEQ] * (c.bass * db(p[Low]) + (c.mid - c.bass) * db(p[Mid]) + (x - c.mid) * db(p[High]) - x);
-        }
-        float peak = std::max(std::abs(out[0]), std::abs(out[1]));
-        level += (peak - level) * coef(peak > level ? 29 : 1.35);
-        float gain =
-            db(p[Make] - std::max(0.f, 6.0206f * std::log2(level + .000001f) - p[Thresh]) * (1 - 1 / p[Comp]));
-        for (int i = 0; i < 2; i++) {
-            auto &c = ch[i];
-            float &x = out[i];
-            x *= 1 + p[OnComp] * (gain - 1);
-            float mod = std::sin(float(tau) * (cp + i * .38f));
-            c.chorus.push(x);
-            x += p[OnChorus] * p[Chorus] * .7f * (c.chorus.read(sr * (.013f + .004f * p[Depth] * mod)) - .65f * x);
-            float f = p[Center] * std::exp2(2.5f * p[Motion] * std::sin(float(tau) * (pp + i * .14f)));
-            float h = std::tan(float(tau / 2) * std::min(.42f, f / sr)), a = (h - 1) / (h + 1);
-            float v = x + c.fb * p[Feed];
-            for (auto &z : c.ph) {
-                float y = a * v + z;
-                z = v - a * y;
-                v = y;
-            }
-            c.fb = sat(v);
-            x += p[OnPhase] * .5f * p[Phase] * (v - x);
-            c.delay.push(p[OnDelay] * (1 - p[Bypass]) * x * (i ? .54f : 1.f) + taps[1 - i] * p[Back]);
-            x += p[OnDelay] * taps[i] * p[Delay];
-        }
-        space(out, p, bpm, 0);
-        if (!p[EchoEngine])
-            for (int i = 0; i < 2; i++) {
-                auto &c = ch[i];
-                float &x = out[i];
-                float wobble = std::sin(float(tau) * wp) + .17f * std::sin(float(tau * 11) * wp);
-                float tape = c.echo.read(sr * (et + .0024f * p[Wow] * wobble));
-                c.tape += coef(3400) * (tape - c.tape);
-                c.echo.push(sat(p[OnEcho] * (1 - p[Bypass]) * x + c.tape * p[Regen]));
-                x += p[OnEcho] * p[Echo] * c.tape;
-            }
-        space(out, p, bpm, 1);
-        if (!p[VerbEngine])
-            for (int i = 0; i < 2; i++) {
-                auto &c = ch[i];
-                float &x = out[i];
-                c.pre.push(p[OnVerb] * (1 - p[Bypass]) * x);
-                float feed = c.pre.read(1 + p[Pre] * sr), wet = 0;
-                constexpr float lengths[] = {.0297, .0331, .0353, .0371, .0411, .0437};
-                for (int j = 0; j < 6; j++) {
-                    auto &l = c.comb[j];
-                    float y = l.read(std::round(sr * (lengths[j] + .00053f * i)));
-                    c.damper[j] += (1 - .94f * p[Damp]) * (y - c.damper[j]);
-                    l.push(feed + (.59f + .377f * p[Size]) * c.damper[j]);
-                    wet += y * .135f;
-                }
-                float times[] = {.0051, .0037, .0017};
-                for (int j = 0; j < 3; j++) {
-                    auto &l = c.ap[j];
-                    float y = l.read(std::round(sr * (times[j] + .00031f * i)));
-                    l.push(wet + .55f * y);
-                    wet = y - .55f * (wet + .55f * y);
-                }
-                x += p[OnVerb] * p[Verb] * (wet - .33f * x);
-            }
-        for (int i = 0; i < 2; i++) {
-            auto &c = ch[i];
-            float &x = out[i];
-            c.hp += coef(p[HP]) * (x - c.hp);
-            c.lp += coef(p[LP]) * (x - c.hp - c.lp);
-            x += p[OnMaster] * (c.lp - x);
-        }
-        float m = .5f * (out[0] + out[1]);
-        for (int i = 0; i < 2; i++)
-            out[i] = p[Bypass] * dry[i] + (1 - p[Bypass]) * (out[i] + (out[i] - m) * (p[Wide] - 1) * p[OnMaster]);
-    }
-};
+#include "Effects.h"
 struct Engine {
     Patch p = preset(0), target = p;
     Effects fx;
     Voice voices[12]{};
     float ramp[OnMaster - OnA + 1]{}, rack = 1;
-    float controllerPitch = 0;
+    float controllerPitch = 0, inputGain = 1, outputGain = 1;
     float sr = 44100, host = 0, wheel = 0, pressure = 0, bend = 0, coeff[8]{}, lastPitch = 60;
     uint32_t seed = 45193;
     uint64_t counter = 0;
@@ -1576,8 +1404,8 @@ struct Engine {
         for (int i = OnA; i <= OnMaster; i++)
             ramp[i - OnA] = p[i];
         rack = 1 - p[Bypass];
-        power();
-        previous = int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode]) + 64 * int(p[Mode]) * int(p[NotePriority]);
+        configurePatch();
+        previous = voiceModeKey();
     }
     void panic() {
         fx.clearSpace();
@@ -1640,6 +1468,7 @@ struct Engine {
             v.ms = 0;
             v.note = n;
             v.velocity = vel;
+            v.needsEnvelopeUpdate = true;
             v.age = ++counter;
             v.random = rnd();
             v.on = true;
@@ -1712,17 +1541,18 @@ struct Engine {
                     note(i, 0);
     }
     uint64_t clockSamples = 0;
-    void power() {
+    int voiceModeKey() const {
+        return int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode])
+               + 64 * int(p[Mode]) * int(p[NotePriority]);
+    }
+    void configurePatch() {
         if (!p[OnArp])
             p[Arp] = 0;
-    }
-    void update() {
-        for (int i = 0; i < Count; i++) {
-            bool discrete = i == CrushBits || i == CrushHold || specs[i].options || i == Oct || i == LSteps1 || i == LSteps2 || i == TuneA ||
-                            i == TuneC || i == Tune || i == RatioA || i == RatioB || i == Bend;
-            p[i] = discrete ? target[i] : p[i] + (target[i] - p[i]) * (1 - std::exp(-16.f / (.012f * sr)));
-        }
-        power();
+        fx.configure(p);
+        inputGain = std::exp2(p[Trim] / 6.0206f);
+        outputGain = std::exp2(p[Gain] / 6.0206f);
+        for (auto &v : voices)
+            v.needsEnvelopeUpdate = true;
         for (int j = 0; j < 8; j++)
             coeff[j] = j % 4 == 2     ? p[A + j]
                        : p[EnvTiming] ? 1.f / (sr * p[A + j])
@@ -1732,7 +1562,16 @@ struct Engine {
                 float tail = p[DReleaseA + j] == 1 ? p[D + j * 4] : .012f;
                 coeff[j * 4 + 3] = p[EnvTiming] ? 1.f / (sr * tail) : 1 - std::exp(-6.f / (sr * tail));
             }
-        int state = int(p[Arp]) + 8 * int(p[Mode]) + 16 * int(p[Latch]) + 32 * int(p[StackMode]) + 64 * int(p[Mode]) * int(p[NotePriority]);
+    }
+    void update() {
+        const float smoothing = 1 - std::exp(-16.f / (.012f * sr));
+        for (int i = 0; i < Count; i++) {
+            // Tempo is entered as an integer but slews continuously in the engine.
+            bool discrete = specs[i].options || (i != Tempo && integerControl(i));
+            p[i] = discrete ? target[i] : p[i] + (target[i] - p[i]) * smoothing;
+        }
+        configurePatch();
+        int state = voiceModeKey();
         if (previous != state) {
             for (auto &v : voices) {
                 v.on = false;
@@ -1792,6 +1631,28 @@ struct Engine {
     }
     float history[2][15]{};
     int head = 0;
+    float mapping(int k, float velocity, float position) const {
+        return velocity * p[VelocityMap + k] + position * p[KeyMap + k];
+    }
+    // ADSR mappings depend on the patch, voice calibration, note and velocity.
+    void updateVoiceRates(Voice &v, float tol, float velocity, float position) const {
+        for (int j = 0; j < 2; ++j) {
+            float speed = j ? 1 - .19f * tol : 1 + .16f * tol;
+            if (j && p[FilterKey])
+                speed *= std::exp2(p[FilterKey] * (v.note - 60) / 12.f);
+            if (p[StyleA + j] == 1)
+                speed *= std::exp2(p[JKeyA + j] * (v.note - 60) / 24.f);
+            v.speed[j] = speed;
+            for (int k = 0; k < 4; ++k) {
+                float delta = mapping(6 + j * 4 + k, velocity, position);
+                float original = coeff[j * 4 + k];
+                v.rates[j][k] = k == 2 ? clamp(original + delta, 0.f, 1.f)
+                                : delta == 0 ? original
+                                : original * std::exp2(clamp(-3 * delta, -4.f, 4.f));
+            }
+        }
+        v.needsEnvelopeUpdate = false;
+    }
     void render(float *out) {
         if (!(clockSamples++ % 16))
             update();
@@ -1820,28 +1681,18 @@ struct Engine {
             // Two bipolar performance sources per voice. MIDI 64 and middle C are neutral.
             float velocity = (v.velocity - 64.f / 127.f) * (127.f / 63.f);
             float position = clamp((v.note - 60) / 24.f, -1.f, 1.f);
-            auto mapped = [&](int k) { return velocity * p[VelocityMap + k] + position * p[KeyMap + k]; };
-            auto contour = [&](Envelope &c, int j, float speed) {
+            auto mapped = [&](int k) { return mapping(k, velocity, position); };
+            if (v.needsEnvelopeUpdate)
+                updateVoiceRates(v, tol, velocity, position);
+            auto contour = [&](Envelope &c, int j) {
                 int style = p[StyleA + j];
-                if (j && p[FilterKey])
-                    speed *= std::exp2(p[FilterKey] * (v.note - 60) / 12.f);
-                if (style == 1)
-                    speed *= std::exp2(p[JKeyA + j] * (v.note - 60) / 24.f);
-                float local[4];
-                int base = 6 + j * 4;
-                for (int k = 0; k < 4; k++) {
-                    float delta = mapped(base + k);
-                    float original = coeff[j * 4 + k];
-                    local[k] = k == 2       ? clamp(original + delta, 0.f, 1.f)
-                               : delta == 0 ? original
-                                            : original * std::exp2(clamp(-3 * delta, -4.f, 4.f));
-                }
-                float y = p[EnvTiming] ? c.calibrated(local, style, speed) : c.tick(local, style, speed);
+                float y = p[EnvTiming] ? c.calibrated(v.rates[j], style, v.speed[j])
+                                       : c.tick(v.rates[j], style, v.speed[j]);
                 if (style == 2)
                     y *= 1 + p[PVelA + j] * (v.velocity - 1);
                 return y;
             };
-            float amp = contour(v.amp, 0, 1 + .16f * tol), env = contour(v.filter, 1, 1 - .19f * tol);
+            float amp = contour(v.amp, 0), env = contour(v.filter, 1);
             env *= 1 + p[FilterVel] * (v.velocity - 1);
             v.lagEnv += (env * env - v.lagEnv) / (1 + sr * p[LagTime]);
             v.ms += 1 / sr;
@@ -1983,7 +1834,6 @@ struct Engine {
             float fc = p[Cut] * std::exp2(clamp(oct, -14.f, 14.f));
             float q = clamp(p[Res] + mod[5] + direct[5] + .014f * tol, 0.f, 1.f),
                   drive = std::exp2(3.3f * clamp(p[Drive] + mod[6], 0.f, 1.f) - .75f);
-            float inputGain = std::exp2(p[Trim] / 6.0206f);
             float pan = clamp(p[Pan] + v.side * p[PairPan] + p[Spread] * v.random + mod[8], -1.f, 1.f);
             float level = .37f * amp * (1 + p[Vel] * (v.velocity - 1)) * clamp(1 + mod[7], 0.f, 2.f) /
                           std::sqrt(1 + .29f * drive);
@@ -2001,6 +1851,11 @@ struct Engine {
                     ? std::tan(float(tau * .25) * clamp(p[HPCut] * std::exp2(p[HPEnv] * env) / sr, .00015f, .43f))
                     : 0;
             float damping = 1.5f - (bite ? 1.39f : 1.19f) * p[HPPeak];
+            const bool filterFM = dual && p[FilterFM];
+            auto filterCoefficient = [&](float cutoff) {
+                return std::tan(float(tau * .25) * clamp(cutoff / sr, .0003f, .43f));
+            };
+            const float fixedG = filterFM ? 0.f : filterCoefficient(fc);
             for (int j = 0; j < 2; j++) {
                 float c = bank >= 2 ? 0 : source(cc, p[WaveC], v.pc, dc, p[PwC], v.random);
                 float shapeMod = p[DigMod] * src[2] + .44f * (mod[3] + direct[3]);
@@ -2090,9 +1945,8 @@ struct Engine {
                 x -= v.hp;
                 if (hpMode >= 3)
                     x = v.highPass.tick(x, hpG, damping, bite);
-                float cutoff =
-                    fc * (dual && p[FilterFM] ? std::exp2(clamp(4 * p[FilterFM] * rawB, -6.f, 6.f)) : 1.f);
-                float g = std::tan(float(tau * .25) * clamp(cutoff / sr, .0003f, .43f));
+                float g = filterFM ? filterCoefficient(fc * std::exp2(clamp(4 * p[FilterFM] * rawB, -6.f, 6.f)))
+                                   : fixedG;
                 float y = model == 0 && p[Cascade]
                               ? v.cascade.tick(x * drive, g, q, tol, p[Grit], p[DSlope])
                               : v.f.tick(x * drive, g, q, model, tol, model == 0 ? p[DSlope] : p[JMode]);
@@ -2119,7 +1973,7 @@ struct Engine {
         }
         fx.tick(out, p, tempo);
         for (int i = 0; i < 2; i++)
-            out[i] = sat(out[i] * std::exp2(p[Gain] / 6.0206f));
+            out[i] = sat(out[i] * outputGain);
     }
 };
 } // namespace ember

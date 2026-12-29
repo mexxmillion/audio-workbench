@@ -74,6 +74,7 @@ int main() {
                 assert(p[id] >= specs[id].lo && p[id] <= specs[id].hi);
             }
             e.fx.clearSpace();
+            e.fx.configureSpace(p, k);
             double energy = 0;
             for (int i = 0; i < 110000; i++) {
                 o[0] = o[1] = i < 5000 ? .4f * std::sin(tau * i * 220 / 48000) : 0;
