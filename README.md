@@ -9,6 +9,7 @@ Personal archive of macOS plugins, Max for Live devices and Ableton controller s
 | [Soundings](plugins/soundings) | TideEcho and MoonHall, original versions for older Sets |
 | [Soundings II](plugins/soundings-ii) | TideEcho II and MoonHall II with modelling, damping and rhythmic gates |
 | [StillRoom](plugins/stillroom) | Static stereo room simulator with freeze and three-band decay |
+| [Coast Flow](plugins/coast-flow) | Continuous wind-down, rhythmic gates and eight Max for Live mappings · [Mac release](https://github.com/mexxmillion/audio-workbench/releases/tag/coast-flow-v1.0.0) |
 | [Pulsefold](plugins/pulsefold) | Sequenced multi-effect |
 | [Contour Lab](plugins/contour-lab) | Tempo-synced modulation |
 | [Ember](plugins/ember) | Synthesizer and standalone Mac app |
@@ -32,7 +33,7 @@ The release is a snapshot of locally installed builds. Individual project guides
 
 ## Develop
 
-Each plugin directory is an independent CMake project. For Soundings, StillRoom and Ember use JUCE 8.0.6 via JUCE_DIR. Pulsefold uses JUCE_PATH. The chord projects and Contour Lab can fetch JUCE through CMake.
+Each plugin directory is an independent CMake project. For Soundings, StillRoom and Ember use JUCE 8.0.6 via JUCE_DIR. Pulsefold and Coast Flow use JUCE_PATH. The chord projects and Contour Lab can fetch JUCE through CMake.
 
 ```sh
 cmake -S plugins/stillroom -B build/stillroom -DJUCE_DIR=/path/to/JUCE -DCMAKE_BUILD_TYPE=Release

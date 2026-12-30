@@ -1,0 +1,34 @@
+# Coast Flow • Phase Loom
+
+## Play a held pad
+
+Put Coast Flow after the synth. Start playback and hold a chord through four bars. The initial settings are Wind down, Cycle, Sync, 1/64, Length 1 bar and Every 2 bars. Each odd bar pulses and each even bar sustains in 4/4. The gate needs incoming audio throughout.
+
+The listening example uses a loop of the sustained part of a Serum test note. Each four-second section uses Input triggering. Listen for Coast to Hold at 0s, Amber Rhythm at 4s and Velvet Pulse at 8s.
+
+## Clock and envelope
+
+- **Wind down** starts at the chosen rate and decelerates continuously. A higher Slowdown value brakes earlier. Every sets the interval for Cycle. When Every is shorter than Length, the next cycle interrupts the first.
+- **LFO** repeats at a steady rate. Sync uses note divisions with straight, triplet or dotted timing. Free uses Hz. Auto snaps within 3.5% of the chosen rhythmic family. At 120 BPM, try 7.9 Hz for a 1/16 pulse. Cycle follows transport. Free and Auto run continuously from their start position.
+- **Fraction** divides each step into 1, 2, 3, 4, 6 or 8 pulses. Click a number in each column. Set Step to 1/4 and Steps to 8 for two bars of 4/4. Try 8, 6, 4, 3, 2, 2, 1, 1. This gives a stepped slowdown.
+- **MIDI hit** plays one envelope per note-on. Start with Length 1/8, Velocity 75%, Width 100% and Shape 0. Higher Key track shortens the hit above middle C and lengthens it below. The next trigger restarts the single shared envelope.
+
+Drag the purple dot horizontally for Skew and vertically for Curve. Shape morphs from triangle through sine to a rounded square. Width can be a proportion or a fixed number of milliseconds. Phase rotates the waveform. Smooth softens the edges. The displayed envelope is the shape before smoothing. In Max, click choices to advance or Shift-click to reverse. Drag values vertically. In the VST3 double-click a numeric control to reset it.
+
+## Trigger options
+
+Cycle follows transport. Input listens to your instrument's level and rearms when it falls 6 dB below Threshold. Play runs at transport start. Manual waits for Fire. For independent restarts of the LFO or Fraction, choose Manual or MIDI instead of Cycle.
+
+**Max for Live** — Search the User Library for Coast Flow.amxd. Add Coast Link.amxd before a synth or on a separate MIDI track and select MIDI as the trigger, or use MIDI hit. Add Coast Key.amxd to a kick or ghost track for Sidechain. Each helper passes its source through and broadcasts to all listening Coast Flow Max instances. Use one sender of each type. The Max device uses a shared bus rather than a track picker.
+
+**VST3** — On an empty MIDI track set MIDI To to the track holding Coast Flow, then select Coast Flow in the second menu. Select MIDI in the plug-in. For sidechain, enable Sidechain in Live’s device panel and choose the source under Audio From. Set Trigger to Sidechain. The VST3 has host automation for its own parameters. Fire automation responds to a rising edge.
+
+## Effects and mapping
+
+Each module has a Min at the bottom of the envelope and Max at the top. Drag Min above Max to invert it. The Curve control bends the response. Try Drive Max 35%, LP 12 at 300–6400 Hz, Volume Min −21 dB, Reverb Min 25% and Max 3%. Reverb controls the send so tails can ring past the pulse. Filter defaults to Off, and equal zero endpoints disable Drive or Reverb.
+
+**Map in Max for Live** — Put Auto Filter after Coast Flow. Open Map, click + Map, then click Auto Filter Frequency. If it was already selected, click another parameter before arming Map and try again. Set Min to 22% and Max to 100%. Click the target name to release it. Each of eight slots can have its own range. Set Mix to 0% to use just the mapping signal.
+
+## Backup and setup
+
+Built for Apple silicon. The original Coast and Coast Arp are separate devices. The VST3 goes under ~/Library/Audio/Plug-Ins/VST3 and the six .vstpreset files under ~/Library/Audio/Presets/Phase Loom/Coast Flow. Preset loading depends on the host. Keep Coast Flow.amxd, coast_flow.js and plcoastflow~.mxo together in the same Max Audio Effect folder. Put Coast Key there too. Coast Link belongs in Max MIDI Effect. Rescan plug-ins or reopen Live after saving your Set if the new devices have not appeared.
