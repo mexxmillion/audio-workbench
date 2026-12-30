@@ -2,7 +2,7 @@ import glob,json,struct,pathlib
 P=pathlib.Path
 out=P('../../build/coast-flow/Max/Coast Flow')
 out.mkdir(exist_ok=True,parents=True)
-for name,midi,width in [('Coast Flow',False,914),('Coast Link',True,176),('Coast Key',False,176)]:
+for name,midi,width in [('Coast Flow',False,1158),('Coast Link',True,176),('Coast Key',False,176)]:
  base=P(glob.glob('/Applications/Ableton*/Contents/App-Resources/Misc/Max Devices/Max '+('MIDI' if midi else 'Audio')+' Effect.amxd')[0]).read_bytes()
  a=json.loads(base[32:-1])['patcher']
  a.update(openinpresentation=1,devicewidth=width,openrect=[0,0,width,169],rect=[0,0,1350,1030],boxes=[],lines=[],dependency_cache=[],parameters={},description=name,title=name)
@@ -13,10 +13,50 @@ for name,midi,width in [('Coast Flow',False,914),('Coast Link',True,176),('Coast
  if name=='Coast Flow':
   js='coast_flow.js'
   (out/js).write_text('var spec='+P('spec.json').read_text()+';\n'+P('panel.js').read_text())
-  a.update(dependency_cache=[dict(name=js,type='TEXT',implicit=1,patcherrelativepath='.'),dict(name='plcoastflow~.mxo',type='iLaX',implicit=1,patcherrelativepath='.')],parameters={'obj-1':['Settings','Settings',0]})
-  b=box(1,'',10,10,1,3,maxclass='jsui',filename=js,presentation=1,presentation_rect=[0,0,width,169],varname='Settings',parameter_enable=1,saved_attribute_attributes=dict(valueof=dict(parameter_longname='Settings',parameter_shortname='Settings',parameter_type=3,parameter_invisible=1)))
-  del b['text'];b['patching_rect']=[10,10,width,169]
-  box(2,'plugin~',10,340,1,2);box(3,'plcoastflow~',10,425,3,3);box(4,'plugout~',10,535,2,0)
+  a.update(dependency_cache=[dict(name=js,type='TEXT',implicit=1,patcherrelativepath='.'),dict(name='plcoastflow2~.mxo',type='iLaX',implicit=1,patcherrelativepath='.')],parameters={'obj-1':['Settings','Settings',0]})
+  b=box(1,'',10,10,1,4,maxclass='jsui',filename=js,presentation=1,presentation_rect=[0,0,914,169],varname='Settings',parameter_enable=1,saved_attribute_attributes=dict(valueof=dict(parameter_longname='Settings',parameter_shortname='Settings',parameter_type=3,parameter_invisible=1)))
+  del b['text'];b['patching_rect']=[10,10,914,169]
+  # Native controls are available in Live's MIDI Map mode and automation lanes.
+  controls=[('timing','Timing'),('rate','Rate'),('hz','Hz'),('feel','Feel'),
+            ('span','Length'),('bend','Brake'),('width','Width'),('mix','Mix'),
+            ('filter','Filter'),('toneLo','Low Hz'),('toneHi','High Hz'),('res','Res'),
+            ('driveHi','Drive'),('roomHi','Verb'),('ampLo','Floor'),('fire','Fire')]
+  params=json.loads(P('spec.json').read_text())
+  box(80,'route '+' '.join('ctl'+str(j) for j in range(len(params))),12,1010,1,len(params)+1)
+  link(1,3,80)
+  box(81,'gate 1 0',910,1600,2);box(82,'1',1070,1600,2,maxclass='message')
+  box(83,'delay 30',1070,1565,2);link(6,0,83);link(83,0,82);link(82,0,81);link(81,0,1)
+  for j,(key,caption) in enumerate(controls):
+   idx=next(i for i,s in enumerate(params) if s[0]==key)
+   _,label,lo,hi,d,unit,options=params[idx]
+   if key=='filter':options+=['LP 24','HP 24','BP 24'];hi=len(options)-1
+   x=915+121*(j//8);y=2+21*(j%8);n=100+4*j
+   px=10+(j%4)*325;py=1060+(j//4)*120
+   title='Flow '+label
+   attrs=dict(parameter_longname=title,parameter_shortname=caption,parameter_type=2 if options else 0 if key in ('hz','toneLo','toneHi') else 1,
+              parameter_mmin=lo,parameter_mmax=hi,parameter_initial=[d],parameter_initial_enable=1,parameter_invisible=0,parameter_unitstyle=0,parameter_mappable=1)
+   if options:attrs['parameter_enum']=options
+   obj='live.button' if key=='fire' else 'live.menu' if options else 'live.numbox'
+   outs={'live.menu':['','','float'],'live.button':[''],'live.numbox':['','float']}[obj]
+   b=box(n,'',px,py,1,len(outs),maxclass=obj,outlettype=outs,presentation=1,
+         presentation_rect=[x+49,y,68 if key!='fire' else 19,18],fontsize=10.5,
+         varname='Flow_'+key,parameter_enable=1,parameter_mappable=1,saved_attribute_attributes=dict(valueof=attrs))
+   del b['text']
+   a['parameters']['obj-'+str(n)]=[title,caption,0]
+   box(n+1,caption,px+150,py,1,0,maxclass='comment',fontsize=10.5,presentation=1,presentation_rect=[x,y,49,18])
+   box(n+2,'prepend nativecontrol '+str(idx),px,py+38);link(n,0,n+2);link(n+2,0,81,1)
+   box(n+3,'prepend set',px+150,py+38);link(80,idx,n+3);link(n+3,0,n)
+  # Arm the next empty slot without requiring a pointer inside jsui.
+  b=box(170,'',10,1550,1,1,maxclass='live.button',presentation=1,presentation_rect=[1131,149,19,18],
+        varname='Flow_map',parameter_enable=1,saved_attribute_attributes=dict(valueof=dict(
+        parameter_longname='Flow Map',parameter_shortname='Map',parameter_type=2,parameter_enum=['Off','On'],
+        parameter_mmin=0,parameter_mmax=1,parameter_invisible=0)))
+  del b['text']
+  a['parameters']['obj-170']=['Flow Map','Map',0]
+  box(171,'Map',165,1550,1,0,maxclass='comment',fontsize=10.5,presentation=1,presentation_rect=[1103,149,28,18])
+  box(172,'prepend nextmap',325,1550);link(170,0,172);link(172,0,81,1)
+  a['rect']=[0,0,1360,1660]
+  box(2,'plugin~',10,340,1,2);box(3,'plcoastflow2~',10,425,3,3);box(4,'plugout~',10,535,2,0)
   for i in range(2):link(2,i,3,i);link(3,i,4,i)
   link(1,0,3)
   box(5,'live.thisdevice',950,20,1,3);box(6,'delay 300',950,55,2);box(7,'sync',950,90,2,maxclass='message')

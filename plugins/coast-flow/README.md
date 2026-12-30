@@ -8,7 +8,7 @@ Hold a chord and start playback. The default gate starts at 1/64, slows continuo
 
 ![Inline panel preview with Wind, pulse controls and four effects](Coast-Inline.png)
 
-Drag the rate dial, shape the envelope with the pink dot and click the colored circles to toggle modules. Map 8 opens beside the envelope. The inline update retains the existing DSP external and saved parameters.
+Drag the rate dial, shape the envelope with the pink dot and click the colored circles to toggle modules. Map 8 opens beside the envelope. The current Max build adds 17 MIDI targets to the right of the pictured panel and requires the bundled plcoastflow2~.mxo. The original 1.0.0 release predates these changes.
 
 ## VST3
 
@@ -39,3 +39,8 @@ python3 check.py
 ```
 
 The last two scripts require NumPy and Pedalboard. The generated Max bundle is under build/coast-flow/Max at the repository root. Keep its JavaScript and external beside the audio device. The Node test uses a simulated Live API. Confirm mapping and sender behavior in Live before relying on them in a performance.
+
+
+## Checks
+
+Run `node test.cjs` for the panel, `python3 check.py --max-only` for generated device wiring and `clang++ -std=c++17 -O2 verify.cpp -o /tmp/coast-flow-test && /tmp/coast-flow-test` for filters, dynamics, reverb, triggers and timing.

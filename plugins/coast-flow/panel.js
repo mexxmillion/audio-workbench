@@ -1,6 +1,9 @@
-inlets=1;outlets=3;
+inlets=1;outlets=4;
 var g=mgraphics;g.init();g.relative_coords=0;g.autofill=0;
 var v=[],id={},pg=0,areas=[],drag=null,env=1,lastNote=-1,armed=-1,previous="",maps=[],poll=new Task(watch,this),menu=-1;
+spec[24][6]=spec[24][6].slice(0,5).concat(["LP 24","HP 24","BP 24"]);
+spec[24][3]=7;
+var fromHost=false;
 for(var ii=0;ii<spec.length;ii++){v.push(spec[ii][4]);id[spec[ii][0]]=ii}
 for(ii=0;ii<8;ii++)maps.push(["",0,100]);
 var mint=0x53edda,orange=0xff926c,sky=0x68caff,lav=0xc09aff,white=0xf3f4f7,dim=0xbfc2cb,bg=0x27292f,card=0x383a40,dark=0x2c2e34;
@@ -33,7 +36,17 @@ function setvalueof(){
  if(a.length>=v.length+36)for(i=0;i<4;i++){var off=v.length+24+i*3;recall[i]=a.slice(off,off+3)}
  sync();
 }
-function sendval(i){outlet(0,"setting",i,v[i])}
+function sendval(i){
+ outlet(0,"setting",i,v[i]);
+ if(!fromHost)outlet(3,"ctl"+i,v[i]);
+}
+function nativecontrol(i,q){
+ if(i==id.fire){if(q>0)outlet(0,"strike");return}
+ if(!spec[i]||!isFinite(q))return;
+ fromHost=true;
+ try{put(i,q)}finally{fromHost=false}
+ g.redraw()
+}
 function ranges(i){outlet(1,"slot"+i,(maps[i][2]-maps[i][1])/100.,maps[i][1]/100.)}
 function sync(){for(var i=0;i<v.length;i++)sendval(i);for(i=0;i<8;i++)ranges(i);g.redraw()}
 function loadbang(){sync()}
@@ -46,9 +59,17 @@ function watch(){
  var p=selected(),n=Number(p.id);
  if(n>0&&n!=previous){
   var s=String(p.get("name"));
+  if(!s||s.indexOf("Flow ")==0){previous=n;return}
   outlet(2,"slot"+armed,"id",n);maps[armed][0]=s;armed=-1;poll.cancel();notifyclients();g.redraw();
  }
  }catch(e){}
+}
+function nextmap(q){
+ if(q<=0)return;
+ pg=1;menu=-1;
+ if(armed>=0)mapclick(armed);
+ else for(var i=0;i<8;i++)if(!maps[i][0]){mapclick(i);break}
+ g.redraw()
 }
 function mapclick(i){
  poll.cancel();if(armed==i){armed=-1;return}
@@ -150,7 +171,7 @@ function clock(){
   }else{
    if(listen)field("threshold",109,55,137,"Thresh",lav);
    mid((speed()*bpm/60).toFixed(2)+" Hz",109,94,137,mint,15);
-   mid("Repeating pulse",109,113,137,dim,10)
+   mid(val("timing")==2?(Math.abs(speed()*bpm/60-val("hz"))>.00001?"Grid snapped":"Auto Hz"):"Repeating pulse",109,113,137,dim,10)
   }
   choose("timing",8,137,66,mint);choose("feel",78,137,78,mint);field("swing",159,137,87,"Swing",mint)
  }
@@ -212,7 +233,7 @@ function visual(i,x,c){
   var type=val("filter"),cut=.12+.76*(norm(id.toneLo)*(1-env)+norm(id.toneHi)*env);
   for(j=0;j<80;j+=2){
    var z=j/80-cut,bump=Math.exp(-z*z*130),lp=1/(1+Math.exp(z*21));
-   var amp=[.6,lp,1-lp,bump,Math.abs(Math.cos(z*20))*.8][type];
+   var amp=[.6,lp,1-lp,bump,Math.abs(Math.cos(z*20))*.8,lp*lp,(1-lp)*(1-lp),bump*bump][type];
    var size=Math.min(25,2+amp*17+(type?bump*val("res")*.11:0));
    fill(x+2+j,y+26-size,1.6,size,type?c:grid)
   }

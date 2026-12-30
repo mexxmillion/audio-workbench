@@ -6,7 +6,7 @@ const c={mgraphics:g,Task:class{cancel(){} repeat(){}},LiveAPI:class{constructor
 vm.createContext(c);vm.runInContext('var spec='+fs.readFileSync('spec.json','utf8')+';\n'+fs.readFileSync('panel.js','utf8'),c);
 function click(x,y){c.paint();c.onclick(x,y,1,0,0,0);c.paint()}
 function gesture(x,y,toX,toY){click(x,y);c.ondrag(toX,toY,1);c.ondrag(toX,toY,0);c.paint()}
-c.sync();assert.equal(sent.length,58);
+c.sync();assert.equal(sent.length,108);
 const old=c.getvalueof().slice(0,74);
 for(let mode=0;mode<4;mode++){
  click(12+mode*62,12);assert.equal(c.val("mode"),mode);
@@ -37,3 +37,18 @@ click(580,42);assert.deepEqual(sent.pop(),[2,'slot0','id',0]);
 c.setvalueof(...old);assert.deepEqual(old,c.getvalueof().slice(0,74));
 c.sampleRate(44100);c.beatSamples(22050);assert.equal(c.bpm,120);c.signature(6,8);assert.equal(c.bar,3);
 console.log('Inline layout, clock, envelope, modules, grid, mappings and legacy recall passed');
+assert.equal(c.outlets,4);
+sent.length=0;
+c.nativecontrol(c.id.filter,7);
+assert.equal(c.val('filter'),7);
+assert.deepEqual(sent,[[0,'setting',24,7]]);
+c.nativecontrol(c.id.fire,1);assert.deepEqual(sent.pop(),[0,'strike']);
+c.put(24,0);assert.deepEqual(sent.pop(),[3,'ctl24',0]);
+for(let i=0;i<8;i++){
+ c.nextmap(1);assert.equal(c.armed,i);sel++;c.watch();
+ assert.deepEqual(sent.pop(),[2,'slot'+i,'id',sel]);
+ c.maps[i][1]=90;c.maps[i][2]=20;c.ranges(i);
+ assert.deepEqual(sent.pop(),[1,'slot'+i,-.7,.9]);
+}
+c.nextmap(1);assert.equal(c.armed,-1);
+console.log('Native controls, eight simultaneous slots and inverted ranges passed');

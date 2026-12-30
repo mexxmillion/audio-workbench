@@ -23,6 +23,14 @@ Click a colored circle to enable or bypass that module. A filled circle means ac
 
 Map 8 replaces only the four effects columns. The dial and envelope remain editable. Click FX to return. If Live has the older device loaded, save your work and load a fresh instance from the User Library.
 
+## MIDI controller setup in Live
+
+Enable Remote for your controller input in Live’s MIDI settings. Press Cmd+M, click a blue field in the right-hand strip, move a hardware knob or press a pad, then press Cmd+M again. Try a knob on Brake and a pad on Fire with Manual selected. Use Coast Link for note velocity and pitch triggering.
+
+The right strip mirrors the panel. Timing selects Sync, Free or Auto for Wind and LFO. Rate sets the Sync division. Hz sets Free speed and the Auto target. Feel selects straight, triplet or dotted divisions. Width controls percentage mode. Use the Map button beside Fire to arm the next empty slot, then click a parameter on another device. Press Map again while waiting to cancel.
+
+For a filter sweep, choose LP 12, set Low Hz to 300, High Hz to 6400 and Res to 20. Turn Volume off to hear the sweep alone. Try LP 24 for a steeper cutoff. Max also includes HP 12, Band, Comb, HP 24 and BP 24. The endpoints follow the envelope and can be reversed.
+
 ## Trigger options
 
 Cycle follows transport. Input listens to your instrument's level and rearms when it falls 6 dB below Threshold. Play runs at transport start. Manual waits for Fire. For independent restarts of the LFO or Fraction, choose Manual or MIDI instead of Cycle.
@@ -39,4 +47,4 @@ Each module has a Min at the bottom of the envelope and Max at the top. Drag Min
 
 ## Backup and setup
 
-Built for Apple silicon. The original Coast and Coast Arp are separate devices. The VST3 goes under ~/Library/Audio/Plug-Ins/VST3 and the six .vstpreset files under ~/Library/Audio/Presets/Phase Loom/Coast Flow. Preset loading depends on the host. Keep Coast Flow.amxd, coast_flow.js and plcoastflow~.mxo together in the same Max Audio Effect folder. Put Coast Key there too. Coast Link belongs in Max MIDI Effect. Rescan plug-ins or reopen Live after saving your Set if the new devices have not appeared.
+Built for Apple silicon. The original Coast and Coast Arp are separate devices. The VST3 goes under ~/Library/Audio/Plug-Ins/VST3 and the six .vstpreset files under ~/Library/Audio/Presets/Phase Loom/Coast Flow. Preset loading depends on the host. Keep Coast Flow.amxd, coast_flow.js and plcoastflow2~.mxo together in the same Max Audio Effect folder. Put Coast Key there too. Coast Link belongs in Max MIDI Effect. Rescan plug-ins or reopen Live after saving your Set if the new devices have not appeared.

@@ -32,13 +32,20 @@ struct Params {
    double s=v[shape]*.01,b=.5-.5*std::cos(a*3.14159265359);
    return s<0?b+(a-b)*(-s):b+(ease(a*(1+15*s))-b)*s;
  }
+ double nearestDivision(double bpm)const{
+   double div=std::ldexp(32.,-int(v[rate]))*(v[feel]==1?1.5:v[feel]==2?2./3:1.);
+   return div*std::exp2(std::round(std::log2(v[hz]*60/(bpm*div))));
+ }
+ bool grid(double bpm)const{
+   return v[timing]==0||(v[timing]==2&&std::abs(v[hz]*60/(bpm*nearestDivision(bpm))-1)<.035);
+ }
  double speed(double bpm)const{
    double freq=bpm/60;
    double div=std::ldexp(32.,-int(v[rate]))*(v[feel]==1?1.5:v[feel]==2?2./3:1.);
    if(v[timing]==0)return div;
    double h=v[hz]/freq;
    if(v[timing]==2){
-      double nearest=div*std::exp2(std::round(std::log2(h/div)));
+      double nearest=nearestDivision(bpm);
       if(std::abs(h/nearest-1)<.035)return nearest;
    }
    return h;
@@ -77,7 +84,8 @@ struct Engine {
  double sr=48000,bpm=120,bar=4,age=1e6,clock=0,previous=0,level=0,env=1,velocity=1,ratio=1,hit=0;
  bool playing=false,was=false,armed=true,fireDown=false;
  int oldMode=-1,oldSource=-1,oldFilter=-1;
- double ic1[2]{},ic2[2]{},damp[4]{},feedback[4]{},glide=1;
+ double freePhase=0;
+ double ic1[4]{},ic2[4]{},damp[4]{},feedback[4]{},glide=1;
  Delay room[4],comb[2];
  void prepare(double sampleRate){
     *this=Engine();sr=sampleRate;
@@ -90,16 +98,16 @@ struct Engine {
    playing=play;
    if(std::isfinite(ppq))clock=ppq;
    if(oldMode!=p[mode]||oldSource!=p[source]){
-     if(oldMode==-1&&p[mode]!=0&&(p[source]==0||p[mode]==3))env=0;age=1e6;armed=true;level=0;was=false;ratio=velocity=1;
+     if(oldMode==-1&&p[mode]!=0&&(p[source]==0||p[mode]==3))env=0;age=1e6;freePhase=0;armed=true;level=0;was=false;ratio=velocity=1;
      oldMode=int(p[mode]);oldSource=int(p[source]);
    }
-   if(oldFilter!=p[filter]){oldFilter=int(p[filter]);for(int i=0;i<2;i++)ic1[i]=ic2[i]=0;}
+   if(oldFilter!=p[filter]){oldFilter=int(p[filter]);for(int i=0;i<4;i++)ic1[i]=ic2[i]=0;}
    if((p[fire]&&!fireDown)||(play&&!was&&p[source]==3))trigger();
    fireDown=p[fire]>0;
    for(int i=0;i<4;i++)feedback[i]=std::pow(.001,room[i].buf.size()/(sr*p[decay]));
  }
  void trigger(int note=60,double strength=1){
-   age=0;velocity=1-p[vel]*.01*(1-strength);ratio=std::exp2((note-60)*p[key]/1200.);
+   age=0;freePhase=0;velocity=1-p[vel]*.01*(1-strength);ratio=std::exp2((note-60)*p[key]/1200.);
  }
  void midi(int note,double strength){if(strength>0&&(p[source]==2||p[mode]==3))trigger(note,strength);}
  void tick(double& l,double& r,double side=0){
@@ -115,15 +123,23 @@ struct Engine {
    if(playing && !one && p[source]==0){
      double pos=std::max(0.,clock+1.e-9);
      if(!was||std::abs(clock-previous-delta)>2.5*delta){
-       if(age>1.e5||was)age=wind?std::fmod(pos,period):pos;
+       age=wind?std::fmod(pos,period):pos;
+       if(!was)freePhase=0;
      }else if(wind&&std::floor(pos/period)!=std::floor((previous+1.e-9)/period))trigger();
-     else if(!wind && p[timing]!=1)age=pos;
+     else if(!wind)age=pos;
    }
    previous=clock;was=playing;if(playing)clock+=delta;
    double target=one?0:1;
    if(age<1.e5){
      double t=age/len*(one?ratio:1);
-     target=p.pattern(t,bpm,bar,ratio);
+     if(p[mode]==1){
+       // Integrate unsynced Hz in seconds. Keep two cycles for swing.
+       double per=p.speed(bpm)*ratio;
+       if(p.grid(bpm))freePhase=std::fmod(age*per,2.);
+       target=p.pulse(p.swingAt(freePhase),60/(bpm*per));
+       freePhase+=delta*per;
+       if(freePhase>=2)freePhase-=2;
+     }else target=p.pattern(t,bpm,bar,ratio);
      target=one?target*velocity:1-(1-target)*velocity;
      age+=delta;
      if((wind||one)&&t>=1)age=1e6;
@@ -143,9 +159,14 @@ struct Engine {
         double delayed=comb[i].get(j)+(n-j)*(comb[i].get(j+1)-comb[i].get(j));
         comb[i].push(a+delayed*p[res]*.01);a=.6*(a+delayed);
       }else if(p[filter]>0){
-        double band=(ic1[i]+g*(a-ic2[i]))/(1+g*(g+k)),low=ic2[i]+g*band;
-        ic1[i]=2*band-ic1[i];ic2[i]=2*low-ic2[i];
-        a=p[filter]==1?low:p[filter]==2?a-k*band-low:band;
+        int type=int(p[filter]),stages=type>=5?2:1;
+        if(stages==2)type-=4;
+        for(int j=i;j<2*stages;j+=2){
+          double damping=stages==2?std::max(.65,k):k;
+          double band=(ic1[j]+g*(a-ic2[j]))/(1+g*(g+damping)),low=ic2[j]+g*band;
+          ic1[j]=2*band-ic1[j];ic2[j]=2*low-ic2[j];
+          a=type==1?low:type==2?a-damping*band-low:band;
+        }
       }
       x[i]=a*gain;
    }

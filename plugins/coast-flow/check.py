@@ -9,7 +9,15 @@ for f in devices:
  for l in p['lines']:
   a=l['patchline'];s,o=a['source'];d,i=a['destination']
   assert o<nodes[s]['numoutlets'] and i<nodes[d]['numinlets']
+ if f.stem=='Coast Flow':
+  controls=[n for n in nodes.values() if n.get('varname','').startswith('Flow_')]
+  assert len(controls)==17 and all(n['parameter_enable'] and n['presentation'] for n in controls)
+  assert sum(n.get('text','').startswith('live.remote~ @normalized 1') for n in nodes.values())==8
+  for n in controls:
+   v=n['saved_attribute_attributes']['valueof']
+   if v['parameter_mmax']-v['parameter_mmin']>255:assert v['parameter_type']==0
  print(f,len(nodes),len(p['lines']))
+if '--max-only' in sys.argv:sys.exit(0)
 from pedalboard import load_plugin
 import numpy as np
 p=load_plugin(str(Path('../../build/coast-flow/package/Coast Flow.vst3').resolve()))
