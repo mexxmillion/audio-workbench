@@ -4,6 +4,14 @@ Hold a chord and start playback. The default gate starts at 1/64, slows continuo
 
 [Mac builds and six presets](https://github.com/mexxmillion/audio-workbench/releases/tag/coast-flow-v1.0.0) · [Setup and routing](Guide.md) · [Listen to three examples](https://github.com/mexxmillion/audio-workbench/releases/download/coast-flow-v1.0.0/Coast-Flow-Examples.wav)
 
+## Max for Live inline panel
+
+![Inline panel preview with Wind, pulse controls and four effects](Coast-Inline.png)
+
+Drag the rate dial, shape the envelope with the pink dot and click the colored circles to toggle modules. Map 8 opens beside the envelope. The inline update retains the existing DSP external and saved parameters.
+
+## VST3
+
 ![Wind Down controls in the VST3](Coast-Flow.png)
 
 Both formats share Engine.h. The Max for Live version adds eight external parameter mappings and the Coast Link MIDI and Coast Key audio senders. The VST3 exposes its own controls for automation.

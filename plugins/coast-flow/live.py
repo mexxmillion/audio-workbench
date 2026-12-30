@@ -24,6 +24,10 @@ for name,midi,width in [('Coast Flow',False,914),('Coast Link',True,176),('Coast
   box(8,'plugsync~',10,208,1,9)
   for i,(o,k) in enumerate([(0,'play'),(4,'signature'),(5,'spb'),(6,'position')]):
    box(9+i,'prepend '+k,10+158*i,262);link(8,o,9+i);link(9+i,0,3)
+  box(70,'dspstate~',960,206,1,4)
+  for i,(src,o,key) in enumerate([(70,1,'sampleRate'),(8,5,'beatSamples'),(8,4,'signature')]):
+   box(71+i,'prepend '+key,1155,245+i*35);link(71+i,0,1)
+   box(74+i,'zl.change' if i==2 else 'change 0.',1000,245+i*35,1,2 if i==2 else 3);link(src,o,74+i);link(74+i,0,71+i)
   box(13,'receive plcoastnotes',680,208);box(14,'prepend note',680,260);box(15,'prepend played',845,260)
   for j in [14,15]:link(13,0,j)
   link(14,0,3);link(15,0,1)
