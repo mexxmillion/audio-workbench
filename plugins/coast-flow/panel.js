@@ -6,6 +6,18 @@ spec[24][3]=7;
 var fromHost=false;
 for(var ii=0;ii<spec.length;ii++){v.push(spec[ii][4]);id[spec[ii][0]]=ii}
 for(ii=0;ii<8;ii++)maps.push(["",0,100]);
+var dots=["1/64D","1/32D","1/16D","1/8D","1/4D","1/2D","1/1D"];
+function extendTime(i){
+ spec[i][6]=spec[i][6].concat(dots);spec[i][3]=spec[i][6].length-1
+}
+extendTime(id.span);extendTime(id.every);extendTime(id.base);
+function beats(i){
+ var n=v[i],first=i==id.span?9:5;
+ if(n>=first)return 6/64*Math.pow(2,n-first);
+ if(i==id.every)return bar*Math.pow(2,n-1);
+ return n<4?.25*Math.pow(2,n):bar*Math.pow(2,n-5)
+}
+function rateLabel(n,feel){return spec[id.rate][6][n]+["","T","D"][feel]}
 var mint=0x53edda,orange=0xff926c,sky=0x68caff,lav=0xc09aff,white=0xf3f4f7,dim=0xbfc2cb,bg=0x27292f,card=0x383a40,dark=0x2c2e34;
 function color(c){g.set_source_rgba((c>>16)/255,((c>>8)&255)/255,(c&255)/255,1)}
 function fill(x,y,w,h,c){color(c);g.rectangle(x,y,w,h);g.fill()}
@@ -95,7 +107,7 @@ function mid(s,x,y,w,c,z){
 }
 function dot(x,y,r,c){color(c);g.ellipse(x-r,y-r,r*2,r*2);g.fill()}
 function num(i){
- var s=spec[i],q=v[i];if(s[6].length)return s[6][q];
+ var s=spec[i],q=v[i];if(i==id.rate)return rateLabel(q,val("feel"));if(s[6].length)return s[6][q];
  if(s[5]==" Hz"&&q>=1000)return (q/1000).toFixed(1)+"k";
  if(s[5]==" dB"&&q<=-80&&i!=id.threshold)return "Mute";
  return String(Math.round(q*10)/10)+s[5]
@@ -194,8 +206,8 @@ function swing(t){
  return x<s?x/s:(x-s)/(2-s)
 }
 function envelope(){
- var m=val("mode"),rate=speed(),span=val("span"),len=span<4?.25*Math.pow(2,span):bar*Math.pow(2,span-5);
- var k=Math.pow(2,val("bend")/50),step=val("base")==4?bar:.25*Math.pow(2,val("base"));
+ var m=val("mode"),rate=speed(),len=beats(id.span);
+ var k=Math.pow(2,val("bend")/50),step=beats(id.base);
  var sec=60/bpm*(m==3?len:m==2?step/[1,2,3,4,6,8][val("count0")]:1/rate);
  fill(254,3,264,122,ink);
  for(var i=1;i<8;i++)line(258+32*i,39,258+32*i,120,grid);
@@ -278,13 +290,18 @@ function mapping(){
  }
 }
 function pop(){
- var arr=spec[menu][6],w=96,h=23,cols=arr.length>6?2:1,rows=Math.ceil(arr.length/cols);
+ var arr=spec[menu][6],selected=v[menu];
+ if(menu==id.rate){
+  arr=[];selected+=8*val("feel");
+  for(var j=0;j<24;j++)arr.push(rateLabel(j%8,Math.floor(j/8)))
+ }
+ var cols=Math.ceil(arr.length/8),rows=Math.ceil(arr.length/cols),w=96,h=rows>7?20:23;
  var x=clamp(menuX,3,910-w*cols),y=84-Math.floor(rows*h/2);
  areas=[];fill(x-3,y-3,w*cols+6,rows*h+6,mint);fill(x-2,y-2,w*cols+4,rows*h+4,ink);
  for(var i=0;i<arr.length;i++){
   var a=x+w*Math.floor(i/rows),b=y+(i%rows)*h;
-  fill(a,b,w-1,h-1,v[menu]==i?mint:card);
-  mid(arr[i],a,b+15,w,v[menu]==i?ink:white,12);
+  fill(a,b,w-1,h-1,selected==i?mint:card);
+  mid(arr[i],a,b+15,w,selected==i?ink:white,12);
   hit(a,b,w,h,"option",i)
  }
 }
@@ -312,7 +329,13 @@ function put(i,q){
 function onclick(x,y,but,cmd,shift,opt){
  drag=null;
  var a=findArea(x,y);
- if(menu>=0){if(a&&a[4]=="option")put(menu,a[5]);menu=-1;notifyclients();g.redraw();return}
+ if(menu>=0){
+  if(a&&a[4]=="option"){
+   if(menu==id.rate){put(id.feel,Math.floor(a[5]/8));put(id.rate,a[5]%8)}
+   else put(menu,a[5])
+  }
+  menu=-1;notifyclients();g.redraw();return
+ }
  if(!a)return;
  var i=a[4],n=a[5];
  if(i=="page"){pg=n;armed=-1;poll.cancel()}

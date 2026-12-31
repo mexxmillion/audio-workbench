@@ -11,9 +11,9 @@ for name,midi,width in [('Coast Flow',False,1158),('Coast Link',True,176),('Coas
   b.update(kw);a['boxes'].append(dict(box=b));return b
  def link(i,o,j,k=0):a['lines'].append(dict(patchline=dict(source=['obj-'+str(i),o],destination=['obj-'+str(j),k])))
  if name=='Coast Flow':
-  js='coast_flow.js'
+  js='coast_flow3.js'
   (out/js).write_text('var spec='+P('spec.json').read_text()+';\n'+P('panel.js').read_text())
-  a.update(dependency_cache=[dict(name=js,type='TEXT',implicit=1,patcherrelativepath='.'),dict(name='plcoastflow2~.mxo',type='iLaX',implicit=1,patcherrelativepath='.')],parameters={'obj-1':['Settings','Settings',0]})
+  a.update(dependency_cache=[dict(name=js,type='TEXT',implicit=1,patcherrelativepath='.'),dict(name='plcoastflow3~.mxo',type='iLaX',implicit=1,patcherrelativepath='.')],parameters={'obj-1':['Settings','Settings',0]})
   b=box(1,'',10,10,1,4,maxclass='jsui',filename=js,presentation=1,presentation_rect=[0,0,914,169],varname='Settings',parameter_enable=1,saved_attribute_attributes=dict(valueof=dict(parameter_longname='Settings',parameter_shortname='Settings',parameter_type=3,parameter_invisible=1)))
   del b['text'];b['patching_rect']=[10,10,914,169]
   # Native controls are available in Live's MIDI Map mode and automation lanes.
@@ -29,6 +29,7 @@ for name,midi,width in [('Coast Flow',False,1158),('Coast Link',True,176),('Coas
   for j,(key,caption) in enumerate(controls):
    idx=next(i for i,s in enumerate(params) if s[0]==key)
    _,label,lo,hi,d,unit,options=params[idx]
+   if key=='span':options+=['1/'+str(n)+'D' for n in (64,32,16,8,4,2,1)];hi=len(options)-1
    if key=='filter':options+=['LP 24','HP 24','BP 24'];hi=len(options)-1
    x=915+121*(j//8);y=2+21*(j%8);n=100+4*j
    px=10+(j%4)*325;py=1060+(j//4)*120
@@ -56,7 +57,7 @@ for name,midi,width in [('Coast Flow',False,1158),('Coast Link',True,176),('Coas
   box(171,'Map',165,1550,1,0,maxclass='comment',fontsize=10.5,presentation=1,presentation_rect=[1103,149,28,18])
   box(172,'prepend nextmap',325,1550);link(170,0,172);link(172,0,81,1)
   a['rect']=[0,0,1360,1660]
-  box(2,'plugin~',10,340,1,2);box(3,'plcoastflow2~',10,425,3,3);box(4,'plugout~',10,535,2,0)
+  box(2,'plugin~',10,340,1,2);box(3,'plcoastflow3~',10,425,3,3);box(4,'plugout~',10,535,2,0)
   for i in range(2):link(2,i,3,i);link(3,i,4,i)
   link(1,0,3)
   box(5,'live.thisdevice',950,20,1,3);box(6,'delay 300',950,55,2);box(7,'sync',950,90,2,maxclass='message')

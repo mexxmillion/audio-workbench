@@ -8,7 +8,7 @@ Hold a chord and start playback. The default gate starts at 1/64, slows continuo
 
 ![Inline panel preview with Wind, pulse controls and four effects](Coast-Inline.png)
 
-Drag the rate dial, shape the envelope with the pink dot and click the colored circles to toggle modules. Map 8 opens beside the envelope. The current Max build adds 17 MIDI targets to the right of the pictured panel and requires the bundled plcoastflow2~.mxo. The original 1.0.0 release predates these changes.
+Drag the rate dial, shape the envelope with the pink dot and click the colored circles to toggle modules. Map 8 opens beside the envelope. The current Max build adds 17 MIDI targets to the right of the pictured panel and requires the bundled plcoastflow3~.mxo. The original 1.0.0 release predates these changes.
 
 ## VST3
 

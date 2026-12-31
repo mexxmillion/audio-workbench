@@ -42,6 +42,20 @@ int main(){
    }
    assert(pulses==int(ceil(cycles)));
  }
+ // Dotted durations stay in beats even when the meter changes.
+ for(int i=0;i<7;i++){
+   Params q;q[span]=9+i;q[every]=5+i;q[base]=5+i;
+   double beats=6./(64>>i);
+   assert(q.length(3)==beats&&q.cycleLength(4)==beats&&q.stepLength(5)==beats);
+ }
+ e.prepare(48000);e.p[span]=12;e.p[every]=9;e.begin(120,4,true,0);
+ int restarts=0;
+ for(int i=0;i<144000;i++){
+   x=y=.1;e.tick(x,y);
+   if(e.age<.00005)restarts++;
+   if(i%36000==23000)assert(e.env==1);
+ }
+ assert(restarts==4);
  // Verify the snap boundary independently of pulse counts.
  Params settings;
  settings[timing]=2;settings[hz]=7.9;assert(settings.grid(120)&&settings.speed(120)==4);

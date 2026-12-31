@@ -37,7 +37,9 @@ static void receive(Object* o,t_symbol* sym,long n,t_atom* a){
   auto b=flow::spec[i];double value=atom_getfloat(a+1);
   if(!std::isfinite(value))return;
   if(*b.options||i==flow::steps)value=std::round(value);
-  s.settings[i]=std::clamp(value,b.lo,i==flow::filter?7.:b.hi);
+  double hi=i==flow::filter?7.:b.hi;
+  if(i==flow::span||i==flow::every||i==flow::base)hi+=7;
+  s.settings[i]=std::clamp(value,b.lo,hi);
  }else if(sym==gensym("play"))s.playing=x!=0;
  else if(sym==gensym("spb")&&x>0)s.spb=x;
  else if(sym==gensym("position")){s.pos=x;s.updated=true;}
@@ -51,7 +53,7 @@ static void* create(){
  for(int i=0;i<3;i++)outlet_new(o,"signal");return o;
 }
 extern "C" void C74_EXPORT ext_main(void*){
- cls=class_new("plcoastflow2~",(method)create,(method)dispose,sizeof(Object),nullptr,0);
+ cls=class_new("plcoastflow3~",(method)create,(method)dispose,sizeof(Object),nullptr,0);
  class_addmethod(cls,(method)dsp,"dsp64",A_CANT,0);
  for(auto name:{"play","spb","position","signature","note","setting","strike"})class_addmethod(cls,(method)receive,name,A_GIMME,0);
  class_dspinit(cls);class_register(CLASS_BOX,cls);

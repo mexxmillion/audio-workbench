@@ -31,6 +31,12 @@ The right strip mirrors the panel. Timing selects Sync, Free or Auto for Wind an
 
 For a filter sweep, choose LP 12, set Low Hz to 300, High Hz to 6400 and Res to 20. Turn Volume off to hear the sweep alone. Try LP 24 for a steeper cutoff. Max also includes HP 12, Band, Comb, HP 24 and BP 24. The endpoints follow the envelope and can be reversed.
 
+## Dotted timing in Max
+
+Choose Sync in Wind or LFO and click the number under the rate dial. The three columns are straight, triplet (T) and dotted (D). Choosing 1/8D sets Rate to 1/8 and Feel to Dotted together. You can also use those two MIDI controls independently. At 120 BPM this gives one pulse every 375 ms. Wind starts at that rate and slows continuously. LFO repeats it unchanged.
+
+Length, Every and Fraction Step each offer 1/64D through 1/1D. These are independent durations. For example, set Wind to 1/32D, Length to 1/4D and Every to 1/2D. The gate slows for 1.5 beats and holds for 1.5 beats. Dotted durations stay fixed in quarter notes when the time signature changes.
+
 ## Trigger options
 
 Cycle follows transport. Input listens to your instrument's level and rearms when it falls 6 dB below Threshold. Play runs at transport start. Manual waits for Fire. For independent restarts of the LFO or Fraction, choose Manual or MIDI instead of Cycle.
@@ -47,4 +53,4 @@ Each module has a Min at the bottom of the envelope and Max at the top. Drag Min
 
 ## Backup and setup
 
-Built for Apple silicon. The original Coast and Coast Arp are separate devices. The VST3 goes under ~/Library/Audio/Plug-Ins/VST3 and the six .vstpreset files under ~/Library/Audio/Presets/Phase Loom/Coast Flow. Preset loading depends on the host. Keep Coast Flow.amxd, coast_flow.js and plcoastflow2~.mxo together in the same Max Audio Effect folder. Put Coast Key there too. Coast Link belongs in Max MIDI Effect. Rescan plug-ins or reopen Live after saving your Set if the new devices have not appeared.
+Built for Apple silicon. The original Coast and Coast Arp are separate devices. The VST3 goes under ~/Library/Audio/Plug-Ins/VST3 and the six .vstpreset files under ~/Library/Audio/Presets/Phase Loom/Coast Flow. Preset loading depends on the host. Keep Coast Flow.amxd, coast_flow3.js and plcoastflow3~.mxo together in the same Max Audio Effect folder. Put Coast Key there too. Coast Link belongs in Max MIDI Effect. Rescan plug-ins or reopen Live after saving your Set if the new devices have not appeared.

@@ -20,7 +20,7 @@ for(let mode=0;mode<4;mode++){
 }
 click(12,12);click(811,10);click(756,10);assert.deepEqual(sent.pop(),[0,'strike']);
 gesture(55,76,55,57);assert.equal(c.val("rate"),0);
-click(53,113);assert.equal(c.menu,c.id.rate);click(36,70);assert.equal(c.val("rate"),1);
+click(53,113);assert.equal(c.menu,c.id.rate);click(36,34);assert.equal(c.val("rate"),1);
 click(630,13);assert.equal(c.val("units"),1);
 gesture(390,78,509,47);assert.equal(c.val("curve"),100);assert.equal(c.val("skew"),99);
 for(let j=0;j<4;j++){
@@ -52,3 +52,22 @@ for(let i=0;i<8;i++){
 }
 c.nextmap(1);assert.equal(c.armed,-1);
 console.log('Native controls, eight simultaneous slots and inverted ranges passed');
+c.setvalueof(...old);
+function pickTime(key,n){
+ c.menu=c.id[key];c.paint();
+ let items=c.areas.filter(a=>a[4]==='option');
+ for(let [x,y,w,h] of items)assert(x>=0&&x+w<=914&&y>=0&&y+h<=169);
+ let [x,y]=items[n];click(x+4,y+4)
+}
+for(let i=0;i<24;i++){
+ pickTime('rate',i);
+ assert.equal(c.val('rate'),i%8);assert.equal(c.val('feel'),Math.floor(i/8));
+ if(i===20){assert.equal(c.num(c.id.rate),'1/8D');assert.equal(c.speed(),4/3)}
+}
+for(let key of ['base','every','span']){
+ for(let i=0;i<7;i++){
+  pickTime(key,(key==='span'?9:5)+i);
+  assert.equal(c.beats(c.id[key]),6/(64>>i));
+ }
+}
+console.log('Dotted rate, length, cycle and step menus passed');

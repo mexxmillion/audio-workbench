@@ -50,7 +50,18 @@ struct Params {
    }
    return h;
  }
- double length(double bar)const{return v[span]<4?std::ldexp(.25,int(v[span])):std::ldexp(bar,int(v[span])-5);}
+ // Max appends dotted 1/64 through 1/1 after each original menu.
+ static double dotted(int index){return std::ldexp(6./64,index);}
+ double length(double bar)const{
+   int n=int(v[span]);
+   return n>=9?dotted(n-9):n<4?std::ldexp(.25,n):std::ldexp(bar,n-5);
+ }
+ double cycleLength(double bar)const{
+   int n=int(v[every]);return n>=5?dotted(n-5):std::ldexp(bar,n-1);
+ }
+ double stepLength(double bar)const{
+   int n=int(v[base]);return n>=5?dotted(n-5):n==4?bar:std::ldexp(.25,n);
+ }
  double swingAt(double t)const{
     double s=1+v[swing]*.005,x=2*fract(t*.5);
     return x<s?x/s:(x-s)/(2-s);
@@ -65,7 +76,7 @@ struct Params {
     }
     if(v[mode]==2){
       constexpr int pulses[]={1,2,3,4,6,8};
-      double size=v[base]==4?bar:std::ldexp(.25,int(v[base])),pos=beats/size;
+      double size=stepLength(bar),pos=beats/size;
       int idx=int(std::floor(pos))%int(v[steps]);
       int n=pulses[int(v[count0+idx])];
       return pulse(swingAt(fract(pos)*n),size*60/(bpm*n));
@@ -111,7 +122,7 @@ struct Engine {
  }
  void midi(int note,double strength){if(strength>0&&(p[source]==2||p[mode]==3))trigger(note,strength);}
  void tick(double& l,double& r,double side=0){
-   double delta=bpm/(60*sr),len=p.length(bar),period=std::ldexp(bar,int(p[every])-1);
+   double delta=bpm/(60*sr),len=p.length(bar),period=p.cycleLength(bar);
    bool wind=p[mode]==0,one=p[mode]==3;
    if(!one && (p[source]==1||p[source]==5)){
      double a=p[source]==5?side:std::max(std::abs(l),std::abs(r));
