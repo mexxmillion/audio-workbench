@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "MaxTempo.h"
 #include <cassert>
 #include <iostream>
 using namespace flow;
@@ -12,6 +13,21 @@ double tone(int filterType,double freq,double fc=1000,double r=12){
  return sqrt(power/6000);
 }
 int main(){
+ for(double sr:{44100.,48000.,96000.})for(double raw:{125.,sr*60/125}){
+   Engine lfo;lfo.prepare(sr);lfo.p[mode]=1;lfo.p[rate]=7;lfo.p[source]=1;
+   lfo.begin(maxTempo(raw,sr,120),4,false,0);
+   int last=-1,count=0;bool prev=lfo.env>.5;
+   for(int i=0;i<int(sr*5);i++){
+     double l=.2,r=.2;lfo.tick(l,r);
+     if(!prev&&lfo.env>.5){
+       if(last>=0)assert(std::abs((i-last)-sr*1.92)<=1);
+       count++;last=i;
+     }
+     prev=lfo.env>.5;
+   }
+   assert(count==3);
+ }
+ std::cout<<"125 BPM Max input, 1/1 at 1.92 seconds passed"<<std::endl;
  for(int j=1;j<=7;j++){
   double low=tone(j,100),mid=tone(j,1000),high=tone(j,8000);
   std::cout<<"filter "<<j<<" 100/1000/8000 Hz gain "<<low<<" "<<mid<<" "<<high<<std::endl;

@@ -35,7 +35,7 @@ assert.deepEqual(sent.pop(),[1,'slot0',.78,.22]);
 const a=c.getvalueof();c.setvalueof(...a);assert.deepEqual(a,c.getvalueof());
 click(580,42);assert.deepEqual(sent.pop(),[2,'slot0','id',0]);
 c.setvalueof(...old);assert.deepEqual(old,c.getvalueof().slice(0,74));
-c.sampleRate(44100);c.beatSamples(22050);assert.equal(c.bpm,120);c.signature(6,8);assert.equal(c.bar,3);
+c.enginetempo(125);assert.equal(c.bpm,125);c.enginetempo(120);c.signature(6,8);assert.equal(c.bar,3);
 console.log('Inline layout, clock, envelope, modules, grid, mappings and legacy recall passed');
 assert.equal(c.outlets,4);
 sent.length=0;
@@ -71,3 +71,8 @@ for(let key of ['base','every','span']){
  }
 }
 console.log('Dotted rate, length, cycle and step menus passed');
+
+c.enginetempo(125);c.put(c.id.timing,0);pickTime('rate',7);
+assert.equal((c.speed()*c.bpm/60).toFixed(2),'0.52');
+assert.equal((60/(c.speed()*c.bpm)).toFixed(3),'1.920');
+c.enginetempo(0);assert.equal(c.bpm,125);

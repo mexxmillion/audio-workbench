@@ -11,9 +11,9 @@ for name,midi,width in [('Coast Flow',False,1158),('Coast Link',True,176),('Coas
   b.update(kw);a['boxes'].append(dict(box=b));return b
  def link(i,o,j,k=0):a['lines'].append(dict(patchline=dict(source=['obj-'+str(i),o],destination=['obj-'+str(j),k])))
  if name=='Coast Flow':
-  js='coast_flow3.js'
+  js='coast_flow4.js'
   (out/js).write_text('var spec='+P('spec.json').read_text()+';\n'+P('panel.js').read_text())
-  a.update(dependency_cache=[dict(name=js,type='TEXT',implicit=1,patcherrelativepath='.'),dict(name='plcoastflow3~.mxo',type='iLaX',implicit=1,patcherrelativepath='.')],parameters={'obj-1':['Settings','Settings',0]})
+  a.update(dependency_cache=[dict(name=js,type='TEXT',implicit=1,patcherrelativepath='.'),dict(name='plcoastflow4~.mxo',type='iLaX',implicit=1,patcherrelativepath='.')],parameters={'obj-1':['Settings','Settings',0]})
   b=box(1,'',10,10,1,4,maxclass='jsui',filename=js,presentation=1,presentation_rect=[0,0,914,169],varname='Settings',parameter_enable=1,saved_attribute_attributes=dict(valueof=dict(parameter_longname='Settings',parameter_shortname='Settings',parameter_type=3,parameter_invisible=1)))
   del b['text'];b['patching_rect']=[10,10,914,169]
   # Native controls are available in Live's MIDI Map mode and automation lanes.
@@ -57,18 +57,20 @@ for name,midi,width in [('Coast Flow',False,1158),('Coast Link',True,176),('Coas
   box(171,'Map',165,1550,1,0,maxclass='comment',fontsize=10.5,presentation=1,presentation_rect=[1103,149,28,18])
   box(172,'prepend nextmap',325,1550);link(170,0,172);link(172,0,81,1)
   a['rect']=[0,0,1360,1660]
-  box(2,'plugin~',10,340,1,2);box(3,'plcoastflow3~',10,425,3,3);box(4,'plugout~',10,535,2,0)
+  box(2,'plugin~',10,340,1,2);box(3,'plcoastflow4~',10,425,3,4);box(4,'plugout~',10,535,2,0)
   for i in range(2):link(2,i,3,i);link(3,i,4,i)
   link(1,0,3)
   box(5,'live.thisdevice',950,20,1,3);box(6,'delay 300',950,55,2);box(7,'sync',950,90,2,maxclass='message')
   link(5,0,6);link(6,0,7);link(7,0,1)
   box(8,'plugsync~',10,208,1,9)
-  for i,(o,k) in enumerate([(0,'play'),(4,'signature'),(5,'spb'),(6,'position')]):
+  for i,(o,k) in enumerate([(0,'play'),(4,'signature'),(5,'hosttempo'),(6,'position')]):
    box(9+i,'prepend '+k,10+158*i,262);link(8,o,9+i);link(9+i,0,3)
-  box(70,'dspstate~',960,206,1,4)
-  for i,(src,o,key) in enumerate([(70,1,'sampleRate'),(8,5,'beatSamples'),(8,4,'signature')]):
-   box(71+i,'prepend '+key,1155,245+i*35);link(71+i,0,1)
-   box(74+i,'zl.change' if i==2 else 'change 0.',1000,245+i*35,1,2 if i==2 else 3);link(src,o,74+i);link(74+i,0,71+i)
+  # Display the exact tempo in use by the running DSP.
+  box(70,'snapshot~ 50',960,206,2);link(3,3,70)
+  box(71,'change 0.',1000,245,1,3);link(70,0,71)
+  box(72,'prepend enginetempo',1155,245);link(71,0,72);link(72,0,1)
+  box(73,'zl.change',1000,315,1,2);link(8,4,73)
+  box(74,'prepend signature',1155,315);link(73,0,74);link(74,0,1)
   box(13,'receive plcoastnotes',680,208);box(14,'prepend note',680,260);box(15,'prepend played',845,260)
   for j in [14,15]:link(13,0,j)
   link(14,0,3);link(15,0,1)

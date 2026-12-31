@@ -93,9 +93,8 @@ function notifydeleted(){poll.cancel()}
 function hit(x,y,w,h,key,num){areas.push([x,y,w,h,key,num])}
 function val(k){return v[id[k]]}
 var ink=0x1b1e24,slot=0x24282f,grid=0x343941,rose=0xff91bb;
-var bpm=120,bar=4,sr=48000,spb=24000,menuX=0;
-function sampleRate(x){if(x>0){sr=x;bpm=60*sr/spb}}
-function beatSamples(x){if(x>0){spb=x;bpm=60*sr/spb}}
+var bpm=120,bar=4,menuX=0;
+function enginetempo(x){if(x>=10&&x<=999){bpm=x;g.redraw()}}
 function signature(n,d){if(n>0&&d>0)bar=n*4/d}
 function clamp(x,a,b){return Math.max(a,Math.min(b,x))}
 function frac(x){return x-Math.floor(x)}
@@ -183,7 +182,7 @@ function clock(){
   }else{
    if(listen)field("threshold",109,55,137,"Thresh",lav);
    mid((speed()*bpm/60).toFixed(2)+" Hz",109,94,137,mint,15);
-   mid(val("timing")==2?(Math.abs(speed()*bpm/60-val("hz"))>.00001?"Grid snapped":"Auto Hz"):"Repeating pulse",109,113,137,dim,10)
+   mid(val("timing")==2?(Math.abs(speed()*bpm/60-val("hz"))>.00001?"Grid snapped":"Auto Hz"):(60/(speed()*bpm)).toFixed(3)+" s / cycle",109,113,137,dim,10)
   }
   choose("timing",8,137,66,mint);choose("feel",78,137,78,mint);field("swing",159,137,87,"Swing",mint)
  }

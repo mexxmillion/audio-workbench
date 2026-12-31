@@ -10,6 +10,14 @@ for f in devices:
   a=l['patchline'];s,o=a['source'];d,i=a['destination']
   assert o<nodes[s]['numoutlets'] and i<nodes[d]['numinlets']
  if f.stem=='Coast Flow':
+  links={(tuple(l['patchline']['source']),tuple(l['patchline']['destination'])) for l in p['lines']}
+  for src,out,dst in [(8,5,11),(11,0,3),(3,3,70),(70,0,71),(71,0,72),(72,0,1)]:
+   assert (('obj-'+str(src),out),('obj-'+str(dst),0)) in links
+  assert nodes['obj-11']['text']=='prepend hosttempo'
+  methods=Path('external.cpp').read_text().split('for(auto name:{')[1].split('}')[0]
+  for port in range(9,13):
+   assert '"'+nodes['obj-'+str(port)]['text'].split()[1]+'"' in methods
+  assert nodes['obj-72']['text']=='prepend enginetempo'
   controls=[n for n in nodes.values() if n.get('varname','').startswith('Flow_')]
   assert len(controls)==17 and all(n['parameter_enable'] and n['presentation'] for n in controls)
   assert sum(n.get('text','').startswith('live.remote~ @normalized 1') for n in nodes.values())==8
